@@ -1,6 +1,5 @@
 import re
 import sqlite3
-from itertools import groupby
 from typing import List, Optional, Set
 
 import pandas as pd
@@ -51,20 +50,27 @@ def word_pattern(word: str) -> str:
     return rf"{pattern}(?!\w)" if word == f'"{text}"' else pattern
 
 
+def find_category(description: Optional[str], words: List[tuple]) -> tuple[str, str]:
+    description = description or ""
+    text = description.lower()
+
+    for _, category, subcategory, word in words:
+        if word.strip('"').lower() in text and re.search(
+            word_pattern(word), description, re.IGNORECASE
+        ):
+            return category, subcategory
+
+    return UNCATEGORIZED, ""
+
+
 def categorize_transactions(transactions) -> pd.DataFrame:
     transactions = pd.DataFrame(transactions)
+    latest_words_first = fetch_category_words()[::-1]
 
-    transactions["category"] = UNCATEGORIZED
-    transactions["subcategory"] = ""
-
-    for (_, category, subcategory), rows in groupby(
-        fetch_category_words(), key=lambda row: row[:3]
-    ):
-        mask = transactions["description"].str.contains(
-            "|".join(word_pattern(word) for *_, word in rows), case=False, na=False
-        )
-        transactions.loc[mask, ["category", "subcategory"]] = [category, subcategory]
-
+    transactions[["category", "subcategory"]] = [
+        find_category(description, latest_words_first)
+        for description in transactions["description"]
+    ]
     return transactions
 
 
