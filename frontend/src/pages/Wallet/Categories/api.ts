@@ -53,9 +53,12 @@ export const getSubcategoryNames = (categories: Category[], name: string) =>
     .filter(({ category }) => category === name)
     .map(({ subcategory }) => subcategory);
 
+const toSearchText = (text: string) =>
+  text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+
 export const findWordError = (word: string, description: string) =>
   findInvalidWord([word]) ??
-  (description.toLowerCase().includes(word.replaceAll('"', "").toLowerCase())
+  (toSearchText(description).includes(toSearchText(word.replaceAll('"', "")))
     ? null
     : `"${word}" is not in this transaction`);
 

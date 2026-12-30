@@ -89,6 +89,15 @@ class CategoriesTest(DatabaseTestCase):
             with self.subTest(description=description):
                 self.assertEqual(category_of(description), expected)
 
+    def test_words_match_with_and_without_accents(self):
+        create_category(request("Food", "Cafe", "Café Ană"))
+        create_category(request("Travel", "Vacation", "zurich"))
+        self.assertEqual(category_of("CAFE ANA 12"), ("Food", "Cafe"))
+        self.assertEqual(category_of("Hotel Zürich"), ("Travel", "Vacation"))
+
+        add_transactions("Cafe Ana", "Café Ană")
+        self.assertEqual(count_word_matches("cafe ană").transactions, 2)
+
     def test_the_last_saved_word_wins(self):
         create_category(request("Food", "Supermarkets", "market"))
         create_category(request("Shopping", "Online", "market online"))

@@ -1,5 +1,6 @@
 import re
 import sqlite3
+import unicodedata
 from typing import List, Optional, Set
 
 import pandas as pd
@@ -45,7 +46,16 @@ class CategoryError(ValueError):
     pass
 
 
+def without_accents(text: str) -> str:
+    if text.isascii():
+        return text
+
+    letters = unicodedata.normalize("NFKD", text)
+    return "".join(letter for letter in letters if not unicodedata.combining(letter))
+
+
 def word_pattern(word: str) -> str:
+    word = without_accents(word)
     text = word.strip('"')
     pattern = rf"(?<!\w){re.escape(text)}"
     return rf"{pattern}(?!\w)" if word == f'"{text}"' else pattern
@@ -62,7 +72,7 @@ def is_automatic(category: dict) -> bool:
 def find_category(
     description: Optional[str], transaction_type: Optional[str], words: List[tuple]
 ) -> tuple[str, str]:
-    description = description or ""
+    description = without_accents(description or "")
     text = description.lower()
 
     for _, category, subcategory, word in words:
@@ -76,7 +86,10 @@ def find_category(
 
 def categorize_transactions(transactions) -> pd.DataFrame:
     transactions = pd.DataFrame(transactions)
-    latest_words_first = fetch_category_words()[::-1]
+    latest_words_first = [
+        (*category, without_accents(word))
+        for *category, word in reversed(fetch_category_words())
+    ]
 
     transactions[["category", "subcategory"]] = [
         find_category(description, transaction_type, latest_words_first)
@@ -197,7 +210,9 @@ def assign_word(payload: CategoryWordRequest) -> CategoriesResponse:
 def count_word_matches(word: str) -> WordMatches:
     records, _ = get_bank_records(order="desc", page=None)
     pattern = re.compile(word_pattern(word), re.IGNORECASE)
-    matches = [r for r in records if pattern.search(r["description"] or "")]
+    matches = [
+        r for r in records if pattern.search(without_accents(r["description"] or ""))
+    ]
     if not matches:
         return WordMatches(transactions=0, categorized=0, examples=[])
 
