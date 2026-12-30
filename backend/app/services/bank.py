@@ -137,13 +137,24 @@ def merge_order(stored: List[int], statement: List[int]) -> List[int]:
     return merged
 
 
+def without_stored_rows(statement: pd.DataFrame, stored: List[dict]) -> pd.DataFrame:
+    without_balance = {
+        (record["date"], record["description"], record["amount"])
+        for record in stored
+        if record["balance"] is None
+    }
+    keys = zip(statement["Date"], statement["Description"], statement["Amount"])
+    is_stored = np.array([key in without_balance for key in keys], dtype=bool)
+    return statement[~(statement["Balance"].isna() & is_stored)]
+
+
 def save_statement(statement: pd.DataFrame) -> int:
     if statement.empty:
         return 0
 
     source_bank = statement["SourceBank"].iloc[0]
     stored, _ = get_bank_records(source_bank=source_bank, page=None)
-    inserted_rows = insert_bank_records(statement)
+    inserted_rows = insert_bank_records(without_stored_rows(statement, stored))
     records, _ = get_bank_records(source_bank=source_bank, page=None)
 
     ids = {

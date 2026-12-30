@@ -238,6 +238,12 @@ class IngImportTest(DatabaseTestCase):
             [("Rent", -1234.56, 5000.0), ("Refund", 12.5, None)],
         )
 
+    def test_importing_a_missing_balance_twice_changes_nothing(self):
+        statement = ING_HEADER + ing("20260502", "Refund", "12,50", "")
+        upload(statement)
+        result = upload(statement)
+        self.assertEqual(result, {"imported": 0, "ignored": 0, "duplicates": 1})
+
     def test_orders_a_single_day_exported_newest_first(self):
         upload(
             ING_HEADER
