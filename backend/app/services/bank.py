@@ -22,7 +22,6 @@ from ..schemas.bank import (
     RecurringTransaction,
     RecurringTransactionPoint,
     TopCategoriesResponse,
-    TrendPeriod,
     WeeklySpending,
 )
 
@@ -701,6 +700,7 @@ def compute_categories_pie(start_date, end_date, bank):
 
 def compute_top_categories(start_date, end_date, bank):
     records, _ = get_bank_records(
+        start_date=start_date,
         end_date=end_date,
         source_bank=bank,
         page=None,
@@ -709,44 +709,17 @@ def compute_top_categories(start_date, end_date, bank):
     if not records:
         return None
 
-    start = pd.Timestamp(start_date) if start_date else None
-
     df = categorize_transactions(records)
     df["date"] = pd.to_datetime(df["date"])
-    if start and df["date"].max() < start:
-        return None
-
     df["month"] = df["date"].dt.to_period("M")
     df["abs_amount"] = df["amount"].apply(lambda x: abs(x) if x < 0 else 0)
 
     latest = df["month"].max()
-    prev = latest - 1
-    first_day = start.day if start and start.to_period("M") == latest else 1
-    last_day = df["date"].max().day
+    latest_month_df = df[df["month"] == latest].copy()
 
-    same_days = df[df["date"].dt.day.between(first_day, last_day)]
-    monthly = same_days.groupby(["month", "category"], as_index=False)[
-        "abs_amount"
-    ].sum()
-    latest_df = monthly[(monthly["month"] == latest) & (monthly["abs_amount"] > 0)]
-    prev_df = monthly[monthly["month"] == prev]
+    totals = latest_month_df.groupby("category")["abs_amount"].sum().round(2)
+    top5 = totals[totals > 0].nlargest(5)
 
-    merged = pd.merge(
-        latest_df, prev_df, on="category", how="left", suffixes=("_current", "_prev")
-    )
-
-    amount_cols = ["abs_amount_current", "abs_amount_prev"]
-    merged[amount_cols] = merged[amount_cols].fillna(0).round(2)
-
-    merged["percent_change"] = (
-        (merged["abs_amount_current"] - merged["abs_amount_prev"])
-        / merged["abs_amount_prev"].replace(0, 1)
-        * 100
-    ).round(1)
-
-    top5 = merged.nlargest(5, "abs_amount_current")
-
-    latest_month_df = same_days[same_days["month"] == latest].copy()
     latest_month_df["week_start"] = (
         latest_month_df["date"].dt.to_period("W").apply(lambda r: r.start_time)
     )
@@ -760,8 +733,7 @@ def compute_top_categories(start_date, end_date, bank):
     )
 
     top_categories = []
-    for _, row in top5.iterrows():
-        cat = row["category"]
+    for cat, amount in top5.items():
         weekly_cat = weekly[weekly["category"] == cat]
 
         weekly_distribution = [
@@ -775,19 +747,13 @@ def compute_top_categories(start_date, end_date, bank):
         top_categories.append(
             CategoryTrend(
                 category=cat,
-                amount_current=float(row["abs_amount_current"]),
-                amount_prev=float(row["abs_amount_prev"]),
-                percent_change=(
-                    float(row["percent_change"])
-                    if row["abs_amount_prev"] != 0
-                    else None
-                ),
+                amount=float(amount),
                 weekly_distribution=weekly_distribution,
             )
         )
 
     return TopCategoriesResponse(
-        period=TrendPeriod(current=str(latest), previous=str(prev)),
+        month=str(latest),
         top_categories=top_categories,
     )
 

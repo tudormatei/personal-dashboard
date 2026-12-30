@@ -885,12 +885,8 @@ export interface components {
         CategoryTrend: {
             /** Category */
             category: string;
-            /** Amount Current */
-            amount_current: number;
-            /** Amount Prev */
-            amount_prev: number;
-            /** Percent Change */
-            percent_change: number | null;
+            /** Amount */
+            amount: number;
             /**
              * Weekly Distribution
              * @default []
@@ -1340,7 +1336,8 @@ export interface components {
         };
         /** TopCategoriesResponse */
         TopCategoriesResponse: {
-            period: components["schemas"]["TrendPeriod"];
+            /** Month */
+            month: string;
             /** Top Categories */
             top_categories: components["schemas"]["CategoryTrend"][];
         };
@@ -1426,13 +1423,6 @@ export interface components {
             transactions: components["schemas"]["Transaction"][];
             pagination: components["schemas"]["TransactionPagination"];
             meta: components["schemas"]["TransactionMeta"];
-        };
-        /** TrendPeriod */
-        TrendPeriod: {
-            /** Current */
-            current: string;
-            /** Previous */
-            previous: string;
         };
         /** UpdateCategoryRequest */
         UpdateCategoryRequest: {

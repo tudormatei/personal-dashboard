@@ -90,19 +90,12 @@ class WeeklySpending(BaseModel):
 
 class CategoryTrend(BaseModel):
     category: str
-    amount_current: float
-    amount_prev: float
-    percent_change: Optional[float]
+    amount: float
     weekly_distribution: List[WeeklySpending] = []
 
 
-class TrendPeriod(BaseModel):
-    current: str
-    previous: str
-
-
 class TopCategoriesResponse(BaseModel):
-    period: TrendPeriod
+    month: str
     top_categories: List[CategoryTrend]
 
 

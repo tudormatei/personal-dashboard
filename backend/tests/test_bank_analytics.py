@@ -100,38 +100,30 @@ class CategoriesTest(BankAnalyticsTest):
 
     def top(self, start=None, end=None):
         response = compute_top_categories(start, end, None)
-        return [
-            (c.category, c.amount_current, c.amount_prev, c.percent_change)
-            for c in response.top_categories
+        return response.month, [
+            (c.category, c.amount) for c in response.top_categories
         ]
 
-    def test_compares_the_same_days_of_both_months(self):
+    def test_top_categories_cover_the_latest_month(self):
         self.add(
-            ("2026-02-03", "Lidl", -30),
             ("2026-02-25", "Lidl", -700),
             ("2026-03-03", "Lidl", -60),
             ("2026-03-05", "Unknown shop", -10),
             ("2026-03-10", "KLM refund", 20),
         )
-        self.assertEqual(
-            self.top(), [("Food", 60, 30, 100), ("Other", 10, 0, None)]
-        )
+        self.assertEqual(self.top(), ("2026-03", [("Food", 60), ("Other", 10)]))
 
-    def test_the_range_does_not_cut_the_previous_month(self):
+    def test_the_range_limits_the_top_categories(self):
         self.add(
-            ("2026-02-02", "Lidl", -100),
-            ("2026-02-16", "Lidl", -10),
+            ("2026-02-16", "Lidl", -30),
             ("2026-03-02", "Lidl", -100),
             ("2026-03-20", "Lidl", -10),
         )
-        self.assertEqual(self.top("2026-02-10"), [("Food", 110, 110, 0)])
-        self.assertEqual(self.top("2026-03-10"), [("Food", 10, 10, 0)])
-        self.assertEqual(self.top(None, "2026-03-05"), [("Food", 100, 100, 0)])
+        self.assertEqual(self.top("2026-02-10"), ("2026-03", [("Food", 110)]))
+        self.assertEqual(self.top("2026-03-10"), ("2026-03", [("Food", 10)]))
+        self.assertEqual(self.top(None, "2026-03-05"), ("2026-03", [("Food", 100)]))
+        self.assertEqual(self.top(None, "2026-02-28"), ("2026-02", [("Food", 30)]))
         self.assertIsNone(compute_top_categories("2026-04-01", None, None))
-
-    def test_compares_january_with_december(self):
-        self.add(("2025-12-05", "Lidl", -50), ("2026-01-05", "Lidl", -25))
-        self.assertEqual(self.top(), [("Food", 25, 50, -50)])
 
 
 class TransactionsTest(BankAnalyticsTest):

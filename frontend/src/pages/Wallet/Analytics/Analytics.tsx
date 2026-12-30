@@ -72,14 +72,14 @@ const Analytics = ({ range }: { range: DateRange }) => {
       {loading && <Loader text="Loading analytics..." />}
       {alert && <Alert {...alert} />}
 
-      {data?.top && <TopCategories topCategories={data.top} />}
-
-      {data?.pie && (
-        <SplitGrid columns="2fr 3fr">
+      {data?.top && data.pie && (
+        <SplitGrid columns="1fr 1fr">
+          <TopCategories topCategories={data.top} />
           <CategoriesPieChart pieData={data.pie} />
-          {data.recurring && <RecurringTransactions recurring={data.recurring} />}
         </SplitGrid>
       )}
+
+      {data?.recurring && <RecurringTransactions recurring={data.recurring} />}
     </>
   );
 };
