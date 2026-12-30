@@ -20,19 +20,27 @@ type FilterBarProps = {
   children?: ReactNode;
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 const getToday = () => new Date();
 
 const QUICK_RANGES: { label: string; value: Range }[] = [
-  { label: "1M", value: 30 },
-  { label: "3M", value: 90 },
-  { label: "6M", value: 180 },
-  { label: "1Y", value: 365 },
+  { label: "1M", value: 1 },
+  { label: "3M", value: 3 },
+  { label: "6M", value: 6 },
+  { label: "1Y", value: 12 },
   { label: "All", value: "all" },
 ];
 
 const FIRST_DATE = "2020-01-01";
+
+const getRangeStart = (end: Date, months: number) => {
+  const year = end.getFullYear();
+  const month = end.getMonth() - months;
+  const lastDay = new Date(year, month + 1, 0).getDate();
+
+  return toInputDate(
+    new Date(year, month, Math.min(end.getDate(), lastDay) + 1),
+  );
+};
 
 const fetchImportedRange = async (source: string) => {
   const isWallet = source === "Wallet";
@@ -56,7 +64,7 @@ type ImportedRange = Awaited<ReturnType<typeof fetchImportedRange>>;
 
 const FilterBar = ({
   onFilter,
-  defaultRange = 30,
+  defaultRange = 1,
   source,
   children,
 }: FilterBarProps) => {
@@ -69,7 +77,7 @@ const FilterBar = ({
   const [startDate, setStartDate] = useState<string>(
     defaultRange === "all"
       ? FIRST_DATE
-      : toInputDate(new Date(today.getTime() - defaultRange * DAY_MS)),
+      : getRangeStart(today, defaultRange),
   );
   const [endDate, setEndDate] = useState<string>(toInputDate(today));
 
@@ -104,16 +112,16 @@ const FilterBar = ({
     }
   };
 
-  const applyRange = (days: Range, range: ImportedRange) => {
+  const applyRange = (months: Range, range: ImportedRange) => {
     const end = range ? new Date(`${range.last}T00:00:00`) : getToday();
 
     const nextStart =
-      days === "all"
+      months === "all"
         ? (range?.first ?? FIRST_DATE)
-        : toInputDate(new Date(end.getTime() - days * DAY_MS));
+        : getRangeStart(end, months);
     const nextEnd = toInputDate(end);
 
-    setSelected(days);
+    setSelected(months);
     setStartDate(nextStart);
     setEndDate(nextEnd);
     void runFilter(nextStart, nextEnd);
@@ -133,7 +141,7 @@ const FilterBar = ({
           options={QUICK_RANGES}
           value={selected}
           disabled={loading}
-          onChange={(days) => applyRange(days, imported)}
+          onChange={(months) => applyRange(months, imported)}
         />
 
         <CustomRange>
