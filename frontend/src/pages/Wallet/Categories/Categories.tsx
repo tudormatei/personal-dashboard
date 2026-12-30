@@ -17,6 +17,7 @@ import { formatNumber } from "../../../utils/utils";
 import { CategoryCell } from "../Transactions/Transactions.styled";
 import WalletView from "../WalletView";
 import {
+  OWN_TRANSFERS,
   requestBank,
   type CategoriesData,
   type Category,
@@ -28,7 +29,7 @@ import EditCategory from "./EditCategory";
 import EditOwnTransfers from "./EditOwnTransfers";
 
 const NEW_CATEGORY = 0;
-const OWN_TRANSFERS = -1;
+const EDIT_OWN_TRANSFERS = -1;
 const OTHER = -2;
 
 const Categories = () => {
@@ -110,6 +111,13 @@ const Categories = () => {
     );
     if (result.error !== null) return result.error;
 
+    const categories = await requestBank<CategoriesData>(
+      "categories",
+      "Own transfers saved, but failed to load categories",
+    );
+    if (categories.error !== null) return categories.error;
+
+    setData(categories.data);
     setIgnored(result.data.phrases);
     closeForm();
     setToast({ text: "Own transfers saved", type: "success" });
@@ -144,7 +152,7 @@ const Categories = () => {
         />
       )}
 
-      {ignored && editingId === OWN_TRANSFERS && (
+      {ignored && editingId === EDIT_OWN_TRANSFERS && (
         <EditOwnTransfers
           initial={ignored}
           onSave={saveIgnored}
@@ -209,22 +217,23 @@ const Categories = () => {
                 {ignored && (
                   <tr>
                     <td className="wide">
-                      <CategoryCell>Skipped</CategoryCell>
+                      <CategoryCell category={OWN_TRANSFERS}>
+                        {OWN_TRANSFERS}
+                      </CategoryCell>
                     </td>
-                    <td>
-                      Own Transfers
-                      {isPhone && <small>Skipped</small>}
-                    </td>
+                    <td>{isPhone ? OWN_TRANSFERS : "-"}</td>
                     <td className="truncate wide" title={ignored.join(", ")}>
                       {ignored.join(", ") || "-"}
                     </td>
-                    <td className="number">-</td>
+                    <td className="number">
+                      {formatNumber(data.own_transfers)}
+                    </td>
                     <td className="action">
                       <Button
                         variant="quiet"
                         size="small"
                         aria-label="Edit own transfers"
-                        onClick={() => setEditingId(OWN_TRANSFERS)}
+                        onClick={() => setEditingId(EDIT_OWN_TRANSFERS)}
                       >
                         Edit
                       </Button>

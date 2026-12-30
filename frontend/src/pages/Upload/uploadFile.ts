@@ -49,7 +49,7 @@ const describeResult = ({
   [
     `${formatNumber(imported)} added`,
     duplicates > 0 && `${formatNumber(duplicates)} already imported`,
-    ignored > 0 && `${formatNumber(ignored)} skipped (own transfers)`,
+    ignored > 0 && `${formatNumber(ignored)} skipped (savings accounts)`,
   ]
     .filter(Boolean)
     .join(", ");

@@ -286,14 +286,14 @@ class IngImportTest(DatabaseTestCase):
         self.assertEqual(result, {"imported": 0, "ignored": 0, "duplicates": 4})
         self.assertEqual(stored("id", "orig_index", "unified_balance"), before)
 
-    def test_skips_transfers_between_own_accounts(self):
+    def test_keeps_transfers_between_own_accounts(self):
         replace_ignored_phrases(["wise"])
         result = upload(
             ING_HEADER
             + ing("20260502", "Wise", "10,00", "80,00")
             + ing("20260501", "Shop", "10,00", "90,00")
         )
-        self.assertEqual(result, {"imported": 1, "ignored": 1, "duplicates": 0})
+        self.assertEqual(result, {"imported": 2, "ignored": 0, "duplicates": 0})
 
     def test_sums_the_latest_balance_of_every_account(self):
         upload(
@@ -359,7 +359,6 @@ class IngRomaniaImportTest(DatabaseTestCase):
 
     @ron_rates({"2026-05-01": 0.2})
     def test_shows_who_was_paid_first(self):
-        replace_ignored_phrases(["Constituire depozit"])
         settled = "Data finalizarii (decontarii): 02-05-2026"
         day = datetime(2026, 5, 2)
         result = self.import_workbook(
@@ -379,9 +378,9 @@ class IngRomaniaImportTest(DatabaseTestCase):
                 -50.0,
             ],
         )
-        self.assertEqual(result, {"imported": 2, "ignored": 1, "duplicates": 0})
+        self.assertEqual(result, {"imported": 3, "ignored": 0, "duplicates": 0})
         self.assertEqual(
-            stored("type", "description"),
+            stored("type", "description")[:2],
             [
                 (
                     "Cumparare POS",

@@ -22,6 +22,7 @@ export const colors = {
     Career: "#9c27b0",
     Bills: "#795548",
     Other: "#7e6affff",
+    "Own Transfers": "#9e9e9e",
   } as Record<string, string>,
 
   newCategories: ["#e91e63", "#009688", "#5c6bc0", "#9e9d24", "#d84315"],

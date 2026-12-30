@@ -9,6 +9,8 @@ export type IgnoredData = components["schemas"]["IgnoredPhrases"];
 export type WordMatches = components["schemas"]["WordMatches"];
 export type UncategorizedData = components["schemas"]["UncategorizedResponse"];
 
+export const OWN_TRANSFERS = "Own Transfers";
+
 type Result<T> = { data: T; error: null } | { data: null; error: string };
 
 export const requestBank = async <T>(

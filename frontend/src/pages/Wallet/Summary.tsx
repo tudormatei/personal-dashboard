@@ -83,6 +83,10 @@ const Summary = ({ query }: { query: WalletQuery }) => {
               value={formatMoney(data.summary.net_savings, CURRENCY)}
             />
             <Card
+              title="Own Transfers"
+              value={formatMoney(data.summary.own_transfers, CURRENCY)}
+            />
+            <Card
               title={balanceName}
               note={data.summary.outdated
                 .map(

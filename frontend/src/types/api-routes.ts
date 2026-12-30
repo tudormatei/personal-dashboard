@@ -844,6 +844,8 @@ export interface components {
             categories: components["schemas"]["Category"][];
             /** Uncategorized */
             uncategorized: number;
+            /** Own Transfers */
+            own_transfers: number;
         };
         /** Category */
         Category: {
@@ -1329,6 +1331,8 @@ export interface components {
             total_spent: number;
             /** Net Savings */
             net_savings: number;
+            /** Own Transfers */
+            own_transfers: number;
             /** Balance */
             balance?: number | null;
             /**

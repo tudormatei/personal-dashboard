@@ -75,6 +75,7 @@ class SummaryTotals(BaseModel):
     total_income: float
     total_spent: float
     net_savings: float
+    own_transfers: float
     balance: Optional[float] = None
     outdated: List[ImportCoverage] = []
 

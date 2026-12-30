@@ -7,8 +7,10 @@ import pandas as pd
 
 from ..constants.bank import (
     COUNTRY_AND_CITY,
+    EXCHANGE_TYPE,
     INGRO_CARD_PAYMENT,
     MAX_WORD_EXAMPLES,
+    OWN_TRANSFERS,
     REFERENCE_CODE,
     TRAILING_MONTH,
     TRANSFER_PREFIX,
@@ -69,10 +71,34 @@ def is_automatic(category: dict) -> bool:
     return (category["category"], category["subcategory"]) == TRANSFERS
 
 
+def own_transfer_patterns() -> List[List[re.Pattern]]:
+    return [
+        [
+            re.compile(rf"\b{re.escape(word)}(?:\W|$)", re.IGNORECASE)
+            for word in without_accents(phrase).split()
+        ]
+        for phrase in fetch_ignored_phrases()
+    ]
+
+
+def is_own_transfer(
+    description: str, transaction_type: Optional[str], phrases: List[List[re.Pattern]]
+) -> bool:
+    return (transaction_type or "").lower() == EXCHANGE_TYPE or any(
+        all(word.search(description) for word in phrase) for phrase in phrases
+    )
+
+
 def find_category(
-    description: Optional[str], transaction_type: Optional[str], words: List[tuple]
+    description: Optional[str],
+    transaction_type: Optional[str],
+    words: List[tuple],
+    own_transfers: List[List[re.Pattern]],
 ) -> tuple[str, str]:
     description = without_accents(description or "")
+    if is_own_transfer(description, transaction_type, own_transfers):
+        return OWN_TRANSFERS, ""
+
     text = description.lower()
 
     for _, category, subcategory, word in words:
@@ -91,8 +117,10 @@ def categorize_transactions(transactions) -> pd.DataFrame:
         for *category, word in reversed(fetch_category_words())
     ]
 
+    own_transfers = own_transfer_patterns()
+
     transactions[["category", "subcategory"]] = [
-        find_category(description, transaction_type, latest_words_first)
+        find_category(description, transaction_type, latest_words_first, own_transfers)
         for description, transaction_type in zip(
             transactions["description"], transactions["type"]
         )
@@ -123,6 +151,7 @@ def get_categories() -> CategoriesResponse:
             for category in fetch_categories()
         ],
         uncategorized=counts.get((UNCATEGORIZED, ""), 0),
+        own_transfers=counts.get((OWN_TRANSFERS, ""), 0),
     )
 
 
@@ -134,6 +163,10 @@ def match_category_name(name: str) -> str:
     if name.casefold() == UNCATEGORIZED.casefold():
         raise CategoryError(
             f"{UNCATEGORIZED} is kept for transactions without a category"
+        )
+    if name.casefold() == OWN_TRANSFERS.casefold():
+        raise CategoryError(
+            f"{OWN_TRANSFERS} is kept for transfers between your accounts"
         )
 
     return next(

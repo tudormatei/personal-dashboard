@@ -64,6 +64,7 @@ class Category(BaseModel):
 class CategoriesResponse(BaseModel):
     categories: List[Category]
     uncategorized: int
+    own_transfers: int
 
 
 class IgnoredPhrases(BaseModel):

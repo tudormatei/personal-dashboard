@@ -12,6 +12,7 @@ INGRO_PAYEE = r"(?:Tranzactie la|Ordonator|Beneficiar):\s*([^\n]+)"
 STORED_CURRENCY = "EUR"
 
 UNCATEGORIZED = "Other"
+OWN_TRANSFERS = "Own Transfers"
 TRANSFERS = ("Transfers", "People")
 
 TRANSFER_PREFIX = r"^(?:transfer (?:to|from)|payment from)\s+"
@@ -20,6 +21,7 @@ REFERENCE_CODE = r"\s-\s|(?:\s+|\*)\S*\d"
 TRAILING_MONTH = (
     r"\s+for\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$"
 )
+EXCHANGE_TYPE = "exchange"
 TRANSFER_TYPES = ("transfer", "incasare")
 
 MAX_WORD_EXAMPLES = 50

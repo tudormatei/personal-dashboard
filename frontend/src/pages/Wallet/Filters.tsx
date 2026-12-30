@@ -7,6 +7,7 @@ import { formatBank } from "../../utils/utils";
 import {
   getCategoryNames,
   getSubcategoryNames,
+  OWN_TRANSFERS,
   type Category,
 } from "./Categories/api";
 import type { WalletFilters } from "./query";
@@ -59,6 +60,7 @@ const Filters = ({ filters, banks, categories, onChange }: FiltersProps) => {
         options={toOptions("All Categories", [
           ...getCategoryNames(categories),
           "Other",
+          OWN_TRANSFERS,
         ])}
       />
       <Select

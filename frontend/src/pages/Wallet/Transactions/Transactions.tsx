@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { SubHeader } from "../../../components/Typography/Headings";
 import type { AlertData } from "../../../types/types";
 import Alert from "../../../components/Alert/Alert";
@@ -13,10 +13,11 @@ import Select from "../../../components/Select/Select";
 import { colors } from "../../../constants/styling";
 import Loader from "../../../components/Loader/Loader";
 import Toast from "../../../components/Toast/Toast";
-import type {
-  CategoriesData,
-  Category,
-  CategoryWord,
+import {
+  OWN_TRANSFERS,
+  type CategoriesData,
+  type Category,
+  type CategoryWord,
 } from "../Categories/api";
 import { formatEmpty, toParams, type WalletQuery } from "../query";
 import { useBankData } from "../useBankData";
@@ -25,6 +26,7 @@ import { getDetails, getName, type Transaction } from "./transaction";
 import TransactionDialog from "./TransactionDialog";
 import {
   CategoryButton,
+  CategoryCell,
   Pagination,
   SubcategoryCell,
 } from "./Transactions.styled";
@@ -82,6 +84,19 @@ const Transactions = ({
     onCategoryChange();
   };
 
+  const getCategoryDetail = (tx: Transaction): [string, ReactNode] => [
+    "Change Category",
+    <Button
+      key="category"
+      variant="quiet"
+      size="small"
+      aria-label={`Change category ${tx.category}`}
+      onClick={() => setChanging(tx)}
+    >
+      Edit
+    </Button>,
+  ];
+
   return (
     <Section aria-busy={loading}>
       <Toast toast={toast} setToast={setToast} />
@@ -136,18 +151,9 @@ const Transactions = ({
                 ),
                 details: [
                   ...getDetails(tx),
-                  [
-                    "Change Category",
-                    <Button
-                      key="category"
-                      variant="quiet"
-                      size="small"
-                      aria-label={`Change category ${tx.category}`}
-                      onClick={() => setChanging(tx)}
-                    >
-                      Edit
-                    </Button>,
-                  ],
+                  ...(tx.category === OWN_TRANSFERS
+                    ? []
+                    : [getCategoryDetail(tx)]),
                 ],
               }))}
             />
@@ -177,7 +183,12 @@ const Transactions = ({
                     {getName(tx)}
                   </td>
                   <td>
-                    {tx.category && (
+                    {tx.category === OWN_TRANSFERS && (
+                      <CategoryCell category={OWN_TRANSFERS}>
+                        {OWN_TRANSFERS}
+                      </CategoryCell>
+                    )}
+                    {tx.category && tx.category !== OWN_TRANSFERS && (
                       <CategoryButton
                         type="button"
                         category={tx.category}

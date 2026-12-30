@@ -35,7 +35,6 @@ from ..repositories.bank import (
     update_transaction_order,
     update_unified_balances,
 )
-from ..repositories.categories import fetch_ignored_phrases
 
 from ..constants.health import AVERAGE_DAYS_PER_MONTH
 from ..constants.bank import (
@@ -54,6 +53,7 @@ from ..constants.bank import (
     NUMBER_INGRO_COLUMNS,
     NUMBER_REVOLUT_COLUMNS,
     OUTDATED_AFTER_DAYS,
+    OWN_TRANSFERS,
     REVOLUT_BANKS,
     REVOLUT_MAIN_PRODUCT,
     STATEMENT_TIME_FORMATS,
@@ -317,21 +317,8 @@ def recalculate_unified_balances():
     update_unified_balances(updates)
 
 
-def filter_bank_records(df):
-    descriptions = df["Description"].fillna("").astype(str)
-
-    is_main_account = df["SourceBank"].isin(Bank.__members__)
-    condition = is_main_account & (df["Type"].str.lower() != "exchange")
-
-    for phrase in fetch_ignored_phrases():
-        matches_phrase = pd.Series(True, index=df.index)
-        for word in phrase.split():
-            matches_phrase &= descriptions.str.contains(
-                rf"\b{re.escape(word)}(?:\W|$)", case=False
-            )
-        condition &= ~matches_phrase
-
-    return df[condition]
+def filter_bank_records(df: pd.DataFrame) -> pd.DataFrame:
+    return df[df["SourceBank"].isin(Bank.__members__)]
 
 
 def clean_bank_statements(statements):
@@ -605,6 +592,7 @@ def get_distinct_banks():
 
 
 def net_amounts(df: pd.DataFrame, groups: List[str]) -> pd.Series:
+    df = df[df["category"] != OWN_TRANSFERS]
     payees = df["description"].map(suggest_word).str.casefold()
     is_uncategorized = df["category"] == UNCATEGORIZED
 
@@ -682,6 +670,7 @@ def get_full_summary(
     groups = spending_groups(filters)
     net = net_amounts(df, groups)
     total_income, total_spent = net.clip(lower=0).sum(), -net.clip(upper=0).sum()
+    own_transfers = df.loc[df["category"] == OWN_TRANSFERS, "amount"].sum()
 
     balance = "balance" if filters.bank else "unified_balance"
     chart_data = compute_cash_flow(
@@ -697,6 +686,7 @@ def get_full_summary(
             total_income=round(total_income, 2),
             total_spent=round(total_spent, 2),
             net_savings=round(total_income - total_spent, 2),
+            own_transfers=round(own_transfers, 2),
             balance=chart_data[-1].balance,
             outdated=get_outdated_accounts(filters),
         ),
@@ -866,7 +856,7 @@ def compute_recurring_transactions(
 
     df = filter_transactions(history, filters)
     df = add_payment_names(df)
-    df = df[df["name"] != ""]
+    df = df[(df["name"] != "") & (df["category"] != OWN_TRANSFERS)]
 
     groups = [
         df[df["name"].isin(group)].sort_values("date")

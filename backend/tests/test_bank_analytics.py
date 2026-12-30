@@ -1,7 +1,7 @@
 import pandas as pd
 
 from app.repositories.bank import insert_bank_records
-from app.repositories.categories import insert_category
+from app.repositories.categories import insert_category, replace_ignored_phrases
 from app.schemas.bank import BankFilters
 from app.services.bank import (
     compute_categories_pie,
@@ -89,6 +89,21 @@ class SummaryTest(BankAnalyticsTest):
         self.assertEqual(self.totals(), (115, 25, 90, 1090))
         self.assertEqual(compute_categories_pie().total_spent, 25)
         self.assertEqual(self.totals(category="Food"), (15, 0, 15, 1090))
+
+    def test_own_transfers_are_neither_income_nor_spending(self):
+        self.add(
+            ("2026-05-01", "Employer", 100),
+            ("2026-05-02", "Broker deposit", -60),
+            ("2026-05-03", "Lidl", -10),
+        )
+        self.assertEqual(self.totals(), (100, 70, 30, 1030))
+
+        replace_ignored_phrases(["broker"])
+        self.assertEqual(self.totals(), (100, 10, 90, 1030))
+        summary = get_full_summary(aggregate_days=30)
+        self.assertEqual(summary.summary.own_transfers, -60)
+        self.assertEqual([p.outflow for p in summary.chart_data], [10])
+        self.assertEqual(compute_categories_pie().total_spent, 10)
 
     def test_an_account_counts_from_its_first_transaction(self):
         self.add(("2026-01-01", "Lidl", -10))
@@ -322,6 +337,12 @@ class RecurringTest(BankAnalyticsTest):
         days = ["2026-01-01", "2026-01-13", *[f"2026-0{m}-13" for m in range(2, 7)]]
         self.add(*[(day, "Insurer", -50) for day in days])
         self.assertEqual(self.recurring(), [("Insurer", 7)])
+
+    def test_own_transfers_are_not_subscriptions(self):
+        self.add(*[(f"2026-0{m}-03", "Broker", -100) for m in range(1, 5)])
+        self.assertEqual(self.recurring(), [("Broker", 4)])
+        replace_ignored_phrases(["broker"])
+        self.assertEqual(self.recurring(), [])
 
     def test_a_short_period_shows_the_whole_subscription(self):
         self.add(

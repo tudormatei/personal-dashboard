@@ -200,6 +200,21 @@ class CategoriesTest(DatabaseTestCase):
         with self.assertRaises(CategoryError):
             remove_category(people)
 
+    def test_own_transfers_come_before_every_category(self):
+        create_category(request("Food", "Supermarkets", "market"))
+        add_transactions("Market 1", "Sam Doe Market", "Doe Sam", "Samuel Doe")
+        self.assertEqual(get_categories().own_transfers, 0)
+
+        save_ignored_phrases(IgnoredPhrases(phrases=["sam doe"]))
+        own = ("Own Transfers", "")
+        for description in ("Sam Doe Market", "Doe, Sam", "Säm Doe"):
+            with self.subTest(description=description):
+                self.assertEqual(category_of(description), own)
+        self.assertEqual(category_of("Market 1"), ("Food", "Supermarkets"))
+        self.assertEqual(category_of("To EUR", "Exchange"), own)
+        self.assertEqual(get_categories().own_transfers, 2)
+        self.assertEqual([g.word for g in get_uncategorized().groups], ["Samuel Doe"])
+
     def test_editing_renames_and_changes_only_the_edited_words(self):
         create_category(request("Food", "Supermarkets", "lidl", "spar"))
         create_category(request("Shopping", "Online", "lidl online"))
@@ -223,6 +238,8 @@ class CategoriesTest(DatabaseTestCase):
     def test_other_is_reserved(self):
         with self.assertRaises(CategoryError):
             create_category(request("other", "Shops"))
+        with self.assertRaises(CategoryError):
+            create_category(request("own transfers", "Savings"))
 
     def test_uses_the_existing_spelling_of_a_category(self):
         create_category(request("Food", "Supermarkets"))

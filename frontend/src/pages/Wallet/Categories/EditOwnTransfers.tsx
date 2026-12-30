@@ -34,7 +34,7 @@ const EditOwnTransfers = ({
         onCancel={handleClose}
       >
         <WordsTable
-          label="Skip on Upload if the Description Has"
+          label="Words in the Description"
           words={words}
           onChange={setWords}
           autoFocus
