@@ -256,6 +256,47 @@ class RecurringTest(BankAnalyticsTest):
         payment = compute_recurring_transactions().recurring[0].transactions[0]
         self.assertEqual((payment.avg_amount, len(payment.occurrences)), (-12, 3))
 
+    def test_a_price_change_does_not_hide_a_payment(self):
+        for new_prices, expected in (([2000], (1000, 4)), ([2000, 2000], (2000, 2))):
+            with self.subTest(new_prices=new_prices):
+                self.setUp()
+                prices = [1000] * 4 + new_prices
+                self.add(
+                    *[
+                        (f"2026-0{m}-28", "Employer", price)
+                        for m, price in enumerate(prices, start=1)
+                    ]
+                )
+                [group] = compute_recurring_transactions().recurring
+                [payment] = group.transactions
+                self.assertEqual(
+                    (payment.avg_amount, len(payment.occurrences)), expected
+                )
+
+    def test_a_raise_is_found_when_every_description_differs(self):
+        prices = [1000, 1100, 1000, 1050, 2000, 2000]
+        self.add(
+            *[
+                (f"2026-0{m}-28", f"Employer payment 28 0{m} 2026 {m * 7919}", price)
+                for m, price in enumerate(prices, start=1)
+            ]
+        )
+        [group] = compute_recurring_transactions().recurring
+        [payment] = group.transactions
+        self.assertEqual((payment.avg_amount, len(payment.occurrences)), (2000, 2))
+
+    def test_a_new_price_is_not_averaged_with_a_long_history(self):
+        months = [f"{y}-{m:02}-03" for y in (2025, 2026) for m in range(1, 13)][:14]
+        prices = [-10] * 12 + [-15] * 2
+        self.add(*[(day, "Netflix", price) for day, price in zip(months, prices)])
+        [group] = compute_recurring_transactions().recurring
+        self.assertEqual(group.transactions[0].avg_amount, -15)
+
+    def test_one_odd_date_does_not_hide_a_subscription(self):
+        days = ["2026-01-01", "2026-01-13", *[f"2026-0{m}-13" for m in range(2, 7)]]
+        self.add(*[(day, "Insurer", -50) for day in days])
+        self.assertEqual(self.recurring(), [("Insurer", 7)])
+
     def test_a_short_period_shows_the_whole_subscription(self):
         self.add(
             *[(f"2026-0{m}-03", "Netflix", -12) for m in range(1, 7)],

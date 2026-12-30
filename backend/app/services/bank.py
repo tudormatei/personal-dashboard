@@ -48,10 +48,13 @@ from ..constants.bank import (
     INGRO_PAYEE,
     MAX_PAYMENT_DRIFT_DAYS,
     MAX_PRICE_DIFFERENCE,
+    MIN_MONTHLY_SHARE,
+    MIN_PAYMENTS_AT_PRICE,
     MIN_RECURRING_PAYMENTS,
     NUMBER_INGNL_COLUMNS,
     NUMBER_INGRO_COLUMNS,
     NUMBER_REVOLUT_COLUMNS,
+    OUTDATED_AFTER_DAYS,
     REVOLUT_BANKS,
     REVOLUT_MAIN_PRODUCT,
     STATEMENT_TIME_FORMATS,
@@ -707,26 +710,17 @@ def is_monthly(days_between: pd.Series) -> bool:
 
     months = (days_between / AVERAGE_DAYS_PER_MONTH).round()
     drift = (days_between - months * AVERAGE_DAYS_PER_MONTH).abs()
-    return bool((months >= 1).all() and (drift <= MAX_PAYMENT_DRIFT_DAYS).all())
+    on_schedule = (months >= 1) & (drift <= MAX_PAYMENT_DRIFT_DAYS)
+    return bool(on_schedule.mean() >= MIN_MONTHLY_SHARE)
 
 
 def is_similar_price(amount, other):
     return abs(amount - other) <= MAX_PRICE_DIFFERENCE * abs(other)
 
 
-def payment_names(df: pd.DataFrame) -> pd.Series:
-    shops = (
-        df["description"]
-        .str.split(" | ", regex=False)
-        .str[0]
-        .str.replace(r"\S*\d\S*", "", regex=True)
-    )
-    is_card_payment = df["type"].str.startswith(INGRO_CARD_PAYMENT, na=False)
-
+def plain_text(text: pd.Series) -> pd.Series:
     return (
-        df["description"]
-        .mask(is_card_payment, shops)
-        .astype(str)
+        text.astype(str)
         .str.lower()
         .str.replace(r"[^a-z0-9 ]", "", regex=True)
         .str.replace(r"\s+", " ", regex=True)
@@ -734,8 +728,20 @@ def payment_names(df: pd.DataFrame) -> pd.Series:
     )
 
 
+def add_payment_names(df: pd.DataFrame) -> pd.DataFrame:
+    payees = df["description"].str.split(" | ", regex=False).str[0]
+    shops = payees.str.replace(r"\S*\d\S*", "", regex=True)
+    is_card_payment = df["type"].str.startswith(INGRO_CARD_PAYMENT, na=False)
+
+    return df.assign(
+        name=plain_text(df["description"].mask(is_card_payment, shops)),
+        payee=plain_text(payees.mask(is_card_payment, shops)),
+    )
+
+
 def group_similar_payments(df: pd.DataFrame, sim_threshold: int) -> List[List[str]]:
     averages = df.groupby("name", sort=False)["amount"].mean().to_dict()
+    payees = df.groupby("name", sort=False)["payee"].first().to_dict()
     names = list(averages)
     groups = []
 
@@ -745,7 +751,7 @@ def group_similar_payments(df: pd.DataFrame, sim_threshold: int) -> List[List[st
             name
             for name in others
             if is_similar_price(averages[first], averages[name])
-            and fuzz.token_set_ratio(first, name) >= sim_threshold
+            and fuzz.token_set_ratio(payees[first], payees[name]) >= sim_threshold
         ]
         groups.append(group)
         grouped = set(group)
@@ -756,11 +762,61 @@ def group_similar_payments(df: pd.DataFrame, sim_threshold: int) -> List[List[st
 
 def since_price_change(payments: pd.DataFrame) -> pd.DataFrame:
     amounts = payments["amount"]
-    if amounts.std() < MAX_PRICE_DIFFERENCE * abs(amounts.mean()):
+    changed = ~is_similar_price(amounts, amounts.iloc[-1])
+    current = payments[~changed[::-1].cummax()[::-1]]
+    varies = amounts.std() < MAX_PRICE_DIFFERENCE * abs(amounts.mean())
+
+    if varies and not changed.iloc[: -len(current)].all():
         return payments
 
-    changed = ~is_similar_price(amounts, amounts.iloc[-1])
-    return payments[~changed[::-1].cummax()[::-1]]
+    return current
+
+
+def at_current_price(payments: pd.DataFrame) -> pd.DataFrame:
+    current = since_price_change(payments)
+    if len(current) >= MIN_PAYMENTS_AT_PRICE:
+        return current
+
+    return since_price_change(payments.iloc[:-1])
+
+
+def is_subscription(payments: pd.DataFrame, min_occurrences: int) -> bool:
+    return len(payments) >= min_occurrences and is_monthly(
+        payments["date"].diff().dt.days.dropna()
+    )
+
+
+def continues_at_new_price(
+    earlier: pd.DataFrame,
+    later: pd.DataFrame,
+    min_occurrences: int,
+    sim_threshold: int,
+) -> bool:
+    days_between = (later["date"].min() - earlier["date"].max()).days
+    return (
+        0 < days_between <= OUTDATED_AFTER_DAYS
+        and (earlier["amount"].mean() > 0) == (later["amount"].mean() > 0)
+        and fuzz.token_set_ratio(earlier["payee"].iloc[-1], later["payee"].iloc[0])
+        >= sim_threshold
+        and is_subscription(pd.concat([earlier, later]), min_occurrences)
+    )
+
+
+def join_price_changes(
+    groups: List[pd.DataFrame], min_occurrences: int, sim_threshold: int
+) -> List[pd.DataFrame]:
+    subscriptions, others = [], []
+
+    for later in sorted(groups, key=lambda payments: payments["date"].min()):
+        for index, earlier in enumerate(subscriptions):
+            if continues_at_new_price(earlier, later, min_occurrences, sim_threshold):
+                subscriptions[index] = pd.concat([earlier, later])
+                break
+        else:
+            is_new = is_subscription(later, min_occurrences)
+            (subscriptions if is_new else others).append(later)
+
+    return subscriptions + others
 
 
 def compute_recurring_transactions(
@@ -774,34 +830,30 @@ def compute_recurring_transactions(
 
     history["date"] = pd.to_datetime(history["date"])
     active_cutoff = max(
-        history["date"].max() - timedelta(days=35), pd.Timestamp(filters.start_date or 0)
+        history["date"].max() - timedelta(days=OUTDATED_AFTER_DAYS),
+        pd.Timestamp(filters.start_date or 0),
     )
 
     df = filter_transactions(history, filters)
-    df = df.assign(name=payment_names(df))
+    df = add_payment_names(df)
     df = df[df["name"] != ""]
 
+    groups = [
+        df[df["name"].isin(group)].sort_values("date")
+        for group in group_similar_payments(df, sim_threshold)
+    ]
     recurring = []
 
-    for group in group_similar_payments(df, sim_threshold):
-        sub = df[df["name"].isin(group)]
-
-        if len(sub) < min_occurrences:
+    for payments in join_price_changes(groups, min_occurrences, sim_threshold):
+        if len(payments) < min_occurrences or payments["date"].max() < active_cutoff:
             continue
 
-        sub = since_price_change(sub.sort_values("date"))
+        sub = at_current_price(payments)
         amount_mean = sub["amount"].mean()
-
-        if len(sub) < min_occurrences or amount_mean == 0:
+        if len(sub) < MIN_PAYMENTS_AT_PRICE or amount_mean == 0:
             continue
 
-        deltas = sub["date"].diff().dt.days.dropna()
-
-        if not is_monthly(deltas):
-            continue
-
-        last_payment_date = sub["date"].max()
-        if last_payment_date < active_cutoff:
+        if not any(is_subscription(p, min_occurrences) for p in (payments, sub)):
             continue
 
         occurrences = [
