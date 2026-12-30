@@ -152,6 +152,7 @@ const Categories = () => {
         <CategorizeTransactions
           categories={data.categories}
           onChange={setData}
+          onClosedError={(text) => setToast({ text, type: "error" })}
           onClose={closeForm}
         />
       )}

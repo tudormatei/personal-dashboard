@@ -25,16 +25,22 @@ class CategoryWordRequest(BaseModel):
     word: Word
 
 
-class WordMatches(BaseModel):
-    transactions: int
-    categorized: int
-
-
 class UncategorizedTransaction(BaseModel):
     id: int
     date: datetime
     description: str
     amount: float
+
+
+class MatchedTransaction(UncategorizedTransaction):
+    category: str
+    subcategory: str
+
+
+class WordMatches(BaseModel):
+    transactions: int
+    categorized: int
+    examples: List[MatchedTransaction]
 
 
 class UncategorizedGroup(BaseModel):

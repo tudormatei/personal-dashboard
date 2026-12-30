@@ -15,7 +15,13 @@ UNCATEGORIZED = "Other"
 
 TRANSFER_PREFIX = r"^(?:transfer (?:to|from)|payment from)\s+"
 COUNTRY_AND_CITY = r"\s[A-Z]{2}(?=\s|$).*"
-REFERENCE_CODE = r"(?:\s+|\*)\S*\d"
+REFERENCE_CODE = r"\s-\s|(?:\s+|\*)\S*\d"
+TRAILING_MONTH = (
+    r"\s+for\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$"
+)
+TRANSFER_TYPES = ("transfer", "incasare")
+
+MAX_WORD_EXAMPLES = 50
 
 DEFAULT_SUMMARY_AGGREGATION_DAYS = 7
 

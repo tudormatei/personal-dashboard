@@ -1101,6 +1101,24 @@ export interface components {
             weight_metrics: components["schemas"]["WeightTrendMetrics"] | null;
             calorie_metrics: components["schemas"]["CalorieMetrics"] | null;
         };
+        /** MatchedTransaction */
+        MatchedTransaction: {
+            /** Id */
+            id: number;
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Description */
+            description: string;
+            /** Amount */
+            amount: number;
+            /** Category */
+            category: string;
+            /** Subcategory */
+            subcategory: string;
+        };
         /** Milestone */
         Milestone: {
             /** Label */
@@ -1578,6 +1596,8 @@ export interface components {
             transactions: number;
             /** Categorized */
             categorized: number;
+            /** Examples */
+            examples: components["schemas"]["MatchedTransaction"][];
         };
         /** WorkoutDaily */
         WorkoutDaily: {

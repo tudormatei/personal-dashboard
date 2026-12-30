@@ -9,7 +9,10 @@ import {
 
 const COUNT_DEBOUNCE_MS = 300;
 
-const formatMatches = ({ transactions, categorized }: WordMatches) => {
+export const formatMatches = ({
+  transactions,
+  categorized,
+}: Pick<WordMatches, "transactions" | "categorized">) => {
   const count = `${transactions} ${transactions === 1 ? "transaction" : "transactions"}`;
   return categorized > 0
     ? ` (${count}, ${categorized} already in a category)`
@@ -37,5 +40,5 @@ export const useWordMatches = (word: string, categories: Category[]) => {
     };
   }, [text, categories]);
 
-  return counted?.text === text ? formatMatches(counted.matches) : "";
+  return counted?.text === text ? counted.matches : null;
 };

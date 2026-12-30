@@ -14,10 +14,11 @@ import {
   type CategoryWord,
 } from "../Categories/api";
 import NameSelect from "../Categories/NameSelect";
-import { useWordMatches } from "../Categories/useWordMatches";
+import { formatMatches, useWordMatches } from "../Categories/useWordMatches";
 import { FullDescription } from "./Transactions.styled";
 
 type CategoryDialogProps = {
+  title?: string;
   description: string;
   suggestedWord: string;
   category: string;
@@ -28,6 +29,7 @@ type CategoryDialogProps = {
 };
 
 const CategoryDialog = ({
+  title = "Change Category",
   description,
   suggestedWord,
   categories,
@@ -68,7 +70,7 @@ const CategoryDialog = ({
   };
 
   return (
-    <Dialog title="Change Category" onClose={onClose}>
+    <Dialog title={title} onClose={onClose}>
       <EditForm onSave={handleSave} onCancel={onClose}>
         <Field as="div" className="full">
           Description
@@ -76,7 +78,7 @@ const CategoryDialog = ({
         </Field>
         <Field className="full">
           Words in the Description
-          {matches}
+          {matches && formatMatches(matches)}
           <Input
             data-autofocus
             required

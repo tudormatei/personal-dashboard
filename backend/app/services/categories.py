@@ -1,15 +1,18 @@
 import re
 import sqlite3
 from itertools import groupby
-from typing import List, Optional
+from typing import List, Optional, Set
 
 import pandas as pd
 
 from ..constants.bank import (
     COUNTRY_AND_CITY,
     INGRO_CARD_PAYMENT,
+    MAX_WORD_EXAMPLES,
     REFERENCE_CODE,
+    TRAILING_MONTH,
     TRANSFER_PREFIX,
+    TRANSFER_TYPES,
     UNCATEGORIZED,
 )
 from ..repositories.bank import get_bank_records
@@ -30,6 +33,7 @@ from ..schemas.categories import (
     CategoryRequest,
     CategoryWordRequest,
     IgnoredPhrases,
+    MatchedTransaction,
     UncategorizedGroup,
     UncategorizedResponse,
     UncategorizedTransaction,
@@ -165,16 +169,25 @@ def assign_word(payload: CategoryWordRequest) -> CategoriesResponse:
 
 
 def count_word_matches(word: str) -> WordMatches:
-    records, _ = get_bank_records(page=None)
+    records, _ = get_bank_records(order="desc", page=None)
     pattern = re.compile(word_pattern(word), re.IGNORECASE)
     matches = [r for r in records if pattern.search(r["description"] or "")]
     if not matches:
-        return WordMatches(transactions=0, categorized=0)
+        return WordMatches(transactions=0, categorized=0, examples=[])
 
-    categories = categorize_transactions(matches)["category"]
+    df = categorize_transactions(matches)
+    df["categorized"] = df["category"] != UNCATEGORIZED
+    examples = df.sort_values("categorized", ascending=False, kind="stable")
+
     return WordMatches(
-        transactions=len(matches),
-        categorized=int((categories != UNCATEGORIZED).sum()),
+        transactions=len(df),
+        categorized=int(df["categorized"].sum()),
+        examples=[
+            MatchedTransaction(**transaction)
+            for transaction in examples.head(MAX_WORD_EXAMPLES).to_dict(
+                orient="records"
+            )
+        ],
     )
 
 
@@ -187,7 +200,18 @@ def suggest_word(description: Optional[str]) -> str:
         payee = re.sub(COUNTRY_AND_CITY, "", payee)
 
     name = re.split(REFERENCE_CODE, payee, maxsplit=1)[0]
+    name = re.sub(TRAILING_MONTH, "", name, flags=re.IGNORECASE)
     return name[:100].strip(" -")
+
+
+def shortest_match(word: str, words: Set[str]) -> str:
+    parts = word.split(" ")
+    prefixes = (" ".join(parts[:end]) for end in range(1, len(parts)))
+    return next((prefix for prefix in prefixes if prefix in words), word)
+
+
+def is_transfer(transaction: dict) -> bool:
+    return (transaction["type"] or "").lower().startswith(TRANSFER_TYPES)
 
 
 def get_uncategorized() -> UncategorizedResponse:
@@ -196,18 +220,24 @@ def get_uncategorized() -> UncategorizedResponse:
         return UncategorizedResponse(groups=[])
 
     df = categorize_transactions(records)
-    groups = {}
-    for transaction in df[df["category"] == UNCATEGORIZED].to_dict(orient="records"):
-        word = suggest_word(transaction["description"])
-        group = groups.setdefault(
-            word.casefold(), UncategorizedGroup(word=word, transactions=[])
+    df = df[df["category"] == UNCATEGORIZED].copy()
+    df["word"] = df["description"].map(suggest_word)
+    df["key"] = df["word"].str.casefold()
+    words = set(df["key"])
+    df["key"] = [shortest_match(key, words) for key in df["key"]]
+
+    groups = []
+    for key, rows in df.groupby("key", sort=False):
+        transactions = rows.to_dict(orient="records")
+        word = next(t["word"] for t in transactions if t["word"].casefold() == key)
+        group = UncategorizedGroup(
+            word=word,
+            transactions=[UncategorizedTransaction(**t) for t in transactions],
         )
-        group.transactions.append(UncategorizedTransaction(**transaction))
+        groups.append((all(map(is_transfer, transactions)), -len(transactions), group))
 
     return UncategorizedResponse(
-        groups=sorted(
-            groups.values(), key=lambda group: len(group.transactions), reverse=True
-        )
+        groups=[group for *_, group in sorted(groups, key=lambda item: item[:2])]
     )
 
 

@@ -8,6 +8,7 @@ import {
   spacing,
   typography,
 } from "../../../constants/styling";
+import { getCategoryColor } from "../../../utils/utils";
 
 export const NewName = styled.div`
   display: grid;
@@ -15,16 +16,69 @@ export const NewName = styled.div`
   gap: ${spacing.sm};
 `;
 
-export const Examples = styled.div`
-  min-height: ${4 * 40}px;
+export const Matches = styled.div`
+  height: 160px;
+  overflow-y: auto;
+
+  > div {
+    overflow: visible;
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    white-space: nowrap;
+    background-color: ${colors.surface};
+  }
+
+  @media (max-height: 760px) {
+    height: 120px;
+  }
 
   ${breakpoints.phone} {
-    min-height: 88px;
+    height: 104px;
 
     tbody tr:nth-of-type(n + 2) {
       display: none;
     }
+
+    td {
+      height: 64px;
+    }
+
+    .truncate > span {
+      display: -webkit-box;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      line-height: 1.4;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
   }
+`;
+
+export const CategoryDot = styled.span<{ category: string }>`
+  display: none;
+  width: 8px;
+  height: 8px;
+  margin-right: ${spacing.sm};
+  border-radius: 50%;
+  background-color: ${({ category }) => getCategoryColor(category)};
+
+  ${breakpoints.phone} {
+    display: inline-block;
+  }
+`;
+
+export const StickyActions = styled(Actions)`
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: ${spacing.sm} 0;
+  margin: -${spacing.sm} 0;
+  background-color: ${colors.surface};
 `;
 
 export const CategoryChoices = styled.div`
@@ -64,6 +118,12 @@ export const LastChoice = styled.span`
   white-space: nowrap;
   color: ${colors.textMuted};
   font-size: ${typography.fontSize.sm};
+
+  ${breakpoints.phone} {
+    flex-basis: 100%;
+    order: -1;
+    min-height: 1.5em;
+  }
 `;
 
 export const WordsList = styled.div`

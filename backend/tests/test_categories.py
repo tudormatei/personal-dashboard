@@ -46,16 +46,17 @@ def listed():
     }
 
 
-def add_transactions(*descriptions):
+def add_transactions(*descriptions, kind="Card Payment", start=1):
     insert_bank_records(
         pd.DataFrame(
             {
                 "Date": f"2026-05-0{day} 00:00:00",
                 "Description": description,
                 "Amount": -1,
+                "Type": kind,
                 "SourceBank": "ING_EUR",
             }
-            for day, description in enumerate(descriptions, 1)
+            for day, description in enumerate(descriptions, start)
         )
     )
 
@@ -120,6 +121,11 @@ class CategoriesTest(DatabaseTestCase):
         add_transactions("Lidl City", "Shop City", "Shop")
         matches = count_word_matches("city")
         self.assertEqual((matches.transactions, matches.categorized), (2, 1))
+        self.assertEqual(
+            [(t.description, t.category) for t in matches.examples],
+            [("Lidl City", "Food"), ("Shop City", "Other")],
+        )
+        self.assertEqual(count_word_matches("bakery").examples, [])
 
     def test_suggests_the_shop_or_person(self):
         card = "Cumparare POS Data: 02-05-2026"
@@ -132,6 +138,8 @@ class CategoriesTest(DatabaseTestCase):
             "Transfer to SAM DOE": "SAM DOE",
             "Payment from Sam Doe": "Sam Doe",
             "SAM DE BOER | Description: rent": "SAM DE BOER",
+            "Rail Tickets - North": "Rail Tickets",
+            "Interest for Jun 5, 2026": "Interest",
             "1 minute": "1 minute",
             None: "",
         }
@@ -152,6 +160,18 @@ class CategoriesTest(DatabaseTestCase):
         )
         assign("shop", "Shopping", "Stores")
         self.assertEqual([g.word for g in get_uncategorized().groups], ["Cafe"])
+
+    def test_groups_include_every_transaction_their_word_matches(self):
+        add_transactions("Rail North", "Rail South", "Rail", "Railway")
+        self.assertEqual(
+            {g.word: len(g.transactions) for g in get_uncategorized().groups},
+            {"Rail": 3, "Railway": 1},
+        )
+
+    def test_lists_shops_before_transfers(self):
+        add_transactions("Transfer to Sam", "Transfer from Sam", kind="Transfer")
+        add_transactions("Cafe", start=3)
+        self.assertEqual([g.word for g in get_uncategorized().groups], ["Cafe", "Sam"])
 
     def test_editing_renames_and_changes_only_the_edited_words(self):
         create_category(request("Food", "Supermarkets", "lidl", "spar"))
