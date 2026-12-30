@@ -810,14 +810,11 @@ def continues_at_new_price(
     earlier: pd.DataFrame,
     later: pd.DataFrame,
     min_occurrences: int,
-    sim_threshold: int,
 ) -> bool:
     days_between = (later["date"].min() - earlier["date"].max()).days
     return (
         0 < days_between <= OUTDATED_AFTER_DAYS
         and (earlier["amount"].mean() > 0) == (later["amount"].mean() > 0)
-        and fuzz.token_set_ratio(earlier["payee"].iloc[-1], later["payee"].iloc[0])
-        >= sim_threshold
         and is_subscription(pd.concat([earlier, later]), min_occurrences)
     )
 
@@ -825,16 +822,23 @@ def continues_at_new_price(
 def join_price_changes(
     groups: List[pd.DataFrame], min_occurrences: int, sim_threshold: int
 ) -> List[pd.DataFrame]:
-    subscriptions, others = [], []
+    subscriptions, payees, others = [], [], []
 
     for later in sorted(groups, key=lambda payments: payments["date"].min()):
+        payee = later["payee"].iloc[0]
         for index, earlier in enumerate(subscriptions):
-            if continues_at_new_price(earlier, later, min_occurrences, sim_threshold):
+            if fuzz.token_set_ratio(payees[index], payee) < sim_threshold:
+                continue
+            if continues_at_new_price(earlier, later, min_occurrences):
                 subscriptions[index] = pd.concat([earlier, later])
+                payees[index] = later["payee"].iloc[-1]
                 break
         else:
-            is_new = is_subscription(later, min_occurrences)
-            (subscriptions if is_new else others).append(later)
+            if is_subscription(later, min_occurrences):
+                subscriptions.append(later)
+                payees.append(later["payee"].iloc[-1])
+            else:
+                others.append(later)
 
     return subscriptions + others
 
@@ -858,10 +862,13 @@ def compute_recurring_transactions(
     df = add_payment_names(df)
     df = df[(df["name"] != "") & (df["category"] != OWN_TRANSFERS)]
 
-    groups = [
-        df[df["name"].isin(group)].sort_values("date")
-        for group in group_similar_payments(df, sim_threshold)
-    ]
+    group_numbers = {
+        name: number
+        for number, group in enumerate(group_similar_payments(df, sim_threshold))
+        for name in group
+    }
+    by_group = df.sort_values("date", kind="stable").groupby(df["name"].map(group_numbers))
+    groups = [payments for _, payments in by_group]
     recurring = []
 
     for payments in join_price_changes(groups, min_occurrences, sim_threshold):
