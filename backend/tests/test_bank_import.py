@@ -181,16 +181,17 @@ class RevolutImportTest(DatabaseTestCase):
                 )
         self.assertEqual(stored("description"), [])
 
-    def test_keeps_savings_as_a_separate_balance(self):
-        upload(
+    def test_skips_savings_accounts(self):
+        result = upload(
             REVOLUT_HEADER
             + revolut("2026-05-01 10:00:00", "Shop", -10, 100)
             + revolut("2026-05-02 10:00:00", "Interest", 1, 501, product="Savings")
             + revolut("2026-05-03 10:00:00", "Shop", -10, 90)
         )
+        self.assertEqual(result, {"imported": 2, "ignored": 1, "duplicates": 0})
         self.assertEqual(
             stored("source_bank", "unified_balance"),
-            [("REV_EUR", 600), ("REV_EUR_SAVINGS", 601), ("REV_EUR", 591)],
+            [("REV_EUR", 100), ("REV_EUR", 90)],
         )
 
     def test_follows_the_order_in_which_payments_completed(self):

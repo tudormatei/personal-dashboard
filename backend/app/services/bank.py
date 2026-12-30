@@ -307,7 +307,8 @@ def recalculate_unified_balances():
 def filter_bank_records(df):
     descriptions = df["Description"].fillna("").astype(str)
 
-    condition = df["Type"].str.lower() != "exchange"
+    is_main_account = df["SourceBank"].isin(Bank.__members__)
+    condition = is_main_account & (df["Type"].str.lower() != "exchange")
 
     for phrase in fetch_ignored_phrases():
         matches_phrase = pd.Series(True, index=df.index)
