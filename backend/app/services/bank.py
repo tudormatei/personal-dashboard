@@ -41,7 +41,6 @@ from ..constants.health import AVERAGE_DAYS_PER_MONTH
 from ..constants.bank import (
     CASH_FLOW_PERIODS,
     DEFAULT_SUMMARY_AGGREGATION_DAYS,
-    INCOME,
     INGRO_CARD_PAYMENT,
     INGRO_DETAILS,
     INGRO_HEADER,
@@ -605,13 +604,28 @@ def get_distinct_banks():
     return {"banks": get_all_banks()}
 
 
-def is_income(df: pd.DataFrame) -> pd.Series:
-    is_unsorted_income = (df["category"] == UNCATEGORIZED) & (df["amount"] > 0)
-    return (df["category"].str.lower() == INCOME.lower()) | is_unsorted_income
+def net_amounts(df: pd.DataFrame, groups: List[str]) -> pd.Series:
+    payees = df["description"].map(suggest_word).str.casefold()
+    is_uncategorized = df["category"] == UNCATEGORIZED
+
+    return (
+        df.assign(payee=payees.where(is_uncategorized, ""))
+        .groupby([*groups, "payee"])["amount"]
+        .sum()
+        .round(2)
+    )
+
+
+def spending_groups(filters: BankFilters) -> List[str]:
+    return ["category", "subcategory"] if filters.category else ["category"]
 
 
 def compute_cash_flow(
-    df: pd.DataFrame, wallet: pd.DataFrame, balance: str, aggregate_days: int
+    df: pd.DataFrame,
+    wallet: pd.DataFrame,
+    groups: List[str],
+    balance: str,
+    aggregate_days: int,
 ) -> List[CashFlowPoint]:
     frequency = CASH_FLOW_PERIODS.get(aggregate_days, "D")
     wallet_periods = pd.to_datetime(wallet["date"]).dt.to_period(frequency)
@@ -619,12 +633,11 @@ def compute_cash_flow(
         wallet_periods.min(), wallet_periods.max(), freq=frequency
     )
 
-    flows = (
-        df.groupby(pd.to_datetime(df["date"]).dt.to_period(frequency))[
-            ["inflow", "outflow"]
-        ]
-        .sum()
-        .reindex(periods, fill_value=0)
+    df = df.assign(period=pd.to_datetime(df["date"]).dt.to_period(frequency))
+    net = net_amounts(df, ["period", *groups])
+    inflows, outflows = (
+        amounts.groupby("period").sum().reindex(periods, fill_value=0)
+        for amounts in (net.clip(lower=0), -net.clip(upper=0))
     )
     balances = wallet.groupby(wallet_periods)[balance].last().reindex(periods).ffill()
 
@@ -636,7 +649,7 @@ def compute_cash_flow(
             balance=None if pd.isna(period_balance) else period_balance,
         )
         for period, inflow, outflow, period_balance in zip(
-            periods, flows["inflow"], flows["outflow"], balances
+            periods, inflows, outflows, balances
         )
     ]
 
@@ -652,15 +665,17 @@ def get_full_summary(
     if df.empty:
         return None
 
-    income = is_income(df)
-    df = df.assign(
-        inflow=df["amount"].where(income, 0), outflow=-df["amount"].where(~income, 0)
-    )
-    total_income, total_spent = df["inflow"].sum(), df["outflow"].sum()
+    groups = spending_groups(filters)
+    net = net_amounts(df, groups)
+    total_income, total_spent = net.clip(lower=0).sum(), -net.clip(upper=0).sum()
 
     balance = "balance" if filters.bank else "unified_balance"
     chart_data = compute_cash_flow(
-        df, wallet, balance, aggregate_days or DEFAULT_SUMMARY_AGGREGATION_DAYS
+        df,
+        wallet,
+        groups,
+        balance,
+        aggregate_days or DEFAULT_SUMMARY_AGGREGATION_DAYS,
     )
 
     return SummaryResponse(
@@ -685,8 +700,8 @@ def compute_categories_pie(
     if df.empty:
         return None
 
-    names = ["category", "subcategory"] if filters.category else ["category"]
-    spent = -df[~is_income(df)].groupby(names)["amount"].sum().round(2)
+    groups = spending_groups(filters)
+    spent = -net_amounts(df, groups).clip(upper=0).groupby(groups).sum()
     spent = spent[spent > 0].sort_values(ascending=False).reset_index()
     total = spent["amount"].sum()
 

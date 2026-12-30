@@ -75,8 +75,20 @@ class SummaryTest(BankAnalyticsTest):
         self.assertEqual(self.totals(), (500, 50, 450, 1450))
 
         chart = get_full_summary(aggregate_days=7).chart_data
-        self.assertEqual([p.inflow for p in chart], [500, 0, 0])
-        self.assertEqual([p.outflow for p in chart], [80, 0, -30])
+        self.assertEqual([p.inflow for p in chart], [500, 0, 30])
+        self.assertEqual([p.outflow for p in chart], [80, 0, 0])
+
+    def test_more_money_back_than_spent_counts_as_money_in(self):
+        self.add(
+            ("2026-05-01", "Lidl", -10),
+            ("2026-05-02", "Lidl refund", 25),
+            ("2026-05-03", "Unknown shop", -40),
+            ("2026-05-04", "Unknown shop", 15),
+            ("2026-05-05", "Employer", 100),
+        )
+        self.assertEqual(self.totals(), (115, 25, 90, 1090))
+        self.assertEqual(compute_categories_pie().total_spent, 25)
+        self.assertEqual(self.totals(category="Food"), (15, 0, 15, 1090))
 
     def test_an_account_counts_from_its_first_transaction(self):
         self.add(("2026-01-01", "Lidl", -10))

@@ -12,7 +12,6 @@ INGRO_PAYEE = r"(?:Tranzactie la|Ordonator|Beneficiar):\s*([^\n]+)"
 STORED_CURRENCY = "EUR"
 
 UNCATEGORIZED = "Other"
-INCOME = "Income"
 TRANSFERS = ("Transfers", "People")
 
 TRANSFER_PREFIX = r"^(?:transfer (?:to|from)|payment from)\s+"
