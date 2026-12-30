@@ -2,10 +2,10 @@ import pandas as pd
 
 from app.repositories.bank import insert_bank_records
 from app.repositories.categories import insert_category
+from app.schemas.bank import BankFilters
 from app.services.bank import (
     compute_categories_pie,
     compute_recurring_transactions,
-    compute_top_categories,
     get_bank_transactions,
     get_full_summary,
     recalculate_unified_balances,
@@ -37,28 +37,54 @@ class BankAnalyticsTest(DatabaseTestCase):
         insert_bank_records(pd.DataFrame(records))
         recalculate_unified_balances()
 
-    def recurring(self, **kwargs):
+    def recurring(self, **filters):
         return [
             (transaction.description, len(transaction.occurrences))
-            for group in compute_recurring_transactions(**kwargs).recurring
+            for group in compute_recurring_transactions(BankFilters(**filters)).recurring
             for transaction in group.transactions
         ]
 
 
 class SummaryTest(BankAnalyticsTest):
+    def totals(self, **filters):
+        summary = get_full_summary(BankFilters(**filters)).summary
+        return (
+            summary.total_income,
+            summary.total_spent,
+            summary.net_savings,
+            summary.balance,
+        )
+
     def test_empty_database(self):
-        self.assertIsNone(get_full_summary(7))
-        self.assertIsNone(compute_categories_pie(None, None, None))
-        self.assertIsNone(compute_top_categories(None, None, None))
+        self.assertIsNone(get_full_summary())
+        self.assertIsNone(compute_categories_pie())
         self.assertIsNone(get_bank_transactions())
         self.assertEqual(self.recurring(), [])
 
     def test_totals(self):
         self.add(("2026-05-01", "Salary", 100), ("2026-05-02", "Lidl", -30))
-        self.assertEqual(
-            get_full_summary(7)["summary"],
-            {"total_income": 100, "total_spent": 30, "net_savings": 70},
+        self.assertEqual(self.totals(), (100, 30, 70, 1070))
+
+    def test_money_back_lowers_the_spending_of_its_category(self):
+        insert_category("Income", "Salary", ["employer"])
+        self.add(
+            ("2026-05-01", "Employer", 500),
+            ("2026-05-02", "Lidl", -80),
+            ("2026-05-12", "Lidl refund", 30),
         )
+        self.assertEqual(self.totals(), (500, 50, 450, 1450))
+
+        chart = get_full_summary(aggregate_days=7).chart_data
+        self.assertEqual([p.inflow for p in chart], [500, 0, 0])
+        self.assertEqual([p.outflow for p in chart], [80, 0, -30])
+
+    def test_filters_change_the_totals_but_not_the_balance(self):
+        self.add(("2026-05-01", "Lidl", -10), ("2026-05-02", "Unknown shop", -5))
+        self.add(("2026-05-03", "Lidl", -20), bank="ING_EUR", balance=300)
+        self.assertEqual(self.totals(category="Food"), (0, 30, -30, 1265))
+        self.assertEqual(self.totals(description="unknown"), (0, 5, -5, 1265))
+        self.assertEqual(self.totals(bank="ING_EUR"), (0, 20, -20, 280))
+        self.assertIsNone(get_full_summary(BankFilters(category="Travel")))
 
     def test_dates_limit_the_totals_and_the_chart(self):
         self.add(
@@ -66,64 +92,61 @@ class SummaryTest(BankAnalyticsTest):
             ("2026-05-02", "Lidl", -30),
             ("2026-05-03", "Lidl", -20),
         )
-        summary = get_full_summary(1, "2026-05-02", "2026-05-02")
-        self.assertEqual(summary["summary"]["total_spent"], 30)
-        self.assertEqual([p["unified_balance"] for p in summary["chart_data"]], [1070])
-        self.assertIsNone(get_full_summary(1, "2026-06-01", "2026-06-30"))
+        summary = get_full_summary(BankFilters("2026-05-02", "2026-05-02"), 1)
+        self.assertEqual(summary.summary.total_spent, 30)
+        self.assertEqual([p.balance for p in summary.chart_data], [1070])
+        self.assertIsNone(get_full_summary(BankFilters("2026-06-01", "2026-06-30")))
 
     def test_chart_ends_each_period_on_its_last_balance(self):
-        for days_in_period in (1, 7, 30):
+        for days_in_period, periods in ((1, 43), (7, 7), (30, 2)):
             with self.subTest(days_in_period=days_in_period):
                 self.setUp()
                 self.add(
                     *[("2026-05-04", f"A{i}", -1) for i in range(60)],
                     *[("2026-06-15", f"B{i}", -1) for i in range(60)],
                 )
-                chart = get_full_summary(days_in_period)["chart_data"]
-                self.assertEqual([p["unified_balance"] for p in chart], [940, 880])
-                self.assertEqual([p["outflow"] for p in chart], [60, 60])
+                chart = get_full_summary(aggregate_days=days_in_period).chart_data
+                empty = periods - 2
+                self.assertEqual([p.balance for p in chart], [940] * (empty + 1) + [880])
+                self.assertEqual([p.outflow for p in chart], [60, *[0] * empty, 60])
 
 
 class CategoriesTest(BankAnalyticsTest):
-    def test_pie_counts_only_spending(self):
-        self.add(
-            ("2026-05-01", "Lidl", -75),
-            ("2026-05-02", "Unknown shop", -25),
-            ("2026-05-03", "Lidl refund", 10),
-        )
-        pie = compute_categories_pie(None, None, None)
-        self.assertEqual(pie.total_spent, 100)
-        self.assertEqual(
-            {c.category: c.percentage for c in pie.categories},
-            {"Food": 75, "Other": 25},
-        )
-
-    def top(self, start=None, end=None):
-        response = compute_top_categories(start, end, None)
-        return response.month, [
-            (c.category, c.amount) for c in response.top_categories
+    def spending(self, **filters):
+        return [
+            (c.category, c.subcategory, c.value, c.percentage)
+            for c in compute_categories_pie(BankFilters(**filters)).categories
         ]
 
-    def test_top_categories_cover_the_latest_month(self):
+    def test_shows_spending_after_money_back_largest_first(self):
         self.add(
-            ("2026-02-25", "Lidl", -700),
-            ("2026-03-03", "Lidl", -60),
-            ("2026-03-05", "Unknown shop", -10),
-            ("2026-03-10", "KLM refund", 20),
+            ("2026-05-01", "Unknown shop", -25),
+            ("2026-05-02", "Lidl", -85),
+            ("2026-05-03", "Lidl refund", 10),
+            ("2026-05-04", "Unknown sender", 40),
         )
-        self.assertEqual(self.top(), ("2026-03", [("Food", 60), ("Other", 10)]))
+        self.assertEqual(
+            self.spending(), [("Food", None, 75, 75), ("Other", None, 25, 25)]
+        )
 
-    def test_the_range_limits_the_top_categories(self):
+    def test_a_category_is_split_into_its_subcategories(self):
+        insert_category("Food", "Restaurants", ["diner"])
         self.add(
-            ("2026-02-16", "Lidl", -30),
-            ("2026-03-02", "Lidl", -100),
-            ("2026-03-20", "Lidl", -10),
+            ("2026-05-01", "Diner", -30),
+            ("2026-05-02", "Lidl", -10),
+            ("2026-05-03", "Unknown shop", -5),
         )
-        self.assertEqual(self.top("2026-02-10"), ("2026-03", [("Food", 110)]))
-        self.assertEqual(self.top("2026-03-10"), ("2026-03", [("Food", 10)]))
-        self.assertEqual(self.top(None, "2026-03-05"), ("2026-03", [("Food", 100)]))
-        self.assertEqual(self.top(None, "2026-02-28"), ("2026-02", [("Food", 30)]))
-        self.assertIsNone(compute_top_categories("2026-04-01", None, None))
+        self.assertEqual(
+            self.spending(category="Food"),
+            [("Food", "Restaurants", 30, 75), ("Food", "Supermarkets", 10, 25)],
+        )
+        self.assertEqual(self.spending(category="Other"), [("Other", None, 5, 100)])
+        self.assertIsNone(compute_categories_pie(BankFilters(category="Travel")))
+
+    def test_leaves_out_categories_that_got_more_back(self):
+        self.add(("2026-05-01", "Lidl", -10), ("2026-05-02", "Lidl refund", 15))
+        self.assertEqual(self.spending(), [])
+        self.assertEqual(self.spending(end_date="2026-05-01"), [("Food", None, 10, 100)])
 
 
 class TransactionsTest(BankAnalyticsTest):
@@ -135,8 +158,8 @@ class TransactionsTest(BankAnalyticsTest):
             ("2026-05-03", "Lidl", -3),
         )
 
-    def amounts(self, **kwargs):
-        response = get_bank_transactions(**kwargs)
+    def amounts(self, order="asc", **filters):
+        response = get_bank_transactions(BankFilters(**filters), order=order)
         return [t["amount"] for t in response["transactions"]]
 
     def test_filters_and_sorts(self):
@@ -150,13 +173,28 @@ class TransactionsTest(BankAnalyticsTest):
     def test_search_is_literal(self):
         self.assertEqual(self.amounts(order="asc", description="lidl"), [-1, -3])
         self.assertEqual(self.amounts(order="asc", description="0%"), [-1])
-        self.assertIsNone(get_bank_transactions(order="asc", description="_"))
+        self.assertIsNone(get_bank_transactions(BankFilters(description="_")))
+
+    def test_search_ignores_accents_and_spaces(self):
+        self.add(("2026-05-04", "MEGASTORE 12", -4), ("2026-05-05", "Café Ană", -5))
+        for text in ("mega store", "megastore 12", "MegaStore"):
+            self.assertEqual(self.amounts(description=text), [-4])
+        for text in ("cafe ana", "CAFÉ", "ană"):
+            self.assertEqual(self.amounts(description=text), [-5])
+
+    def test_shows_a_short_name_next_to_the_full_description(self):
+        self.add(("2026-05-04", "Transfer to Sam Doe | Description: rent", -4))
+        [transaction] = get_bank_transactions(BankFilters("2026-05-04"))["transactions"]
+        self.assertEqual(transaction["name"], "Sam Doe")
+        self.assertEqual(
+            transaction["description"], "Transfer to Sam Doe | Description: rent"
+        )
 
     def test_pages_with_and_without_a_category(self):
         for category, expected, total in ((None, [-3], 3), ("Food", [-3], 2)):
             with self.subTest(category=category):
                 response = get_bank_transactions(
-                    order="asc", category=category, page=total, page_size=1
+                    BankFilters(category=category), page=total, page_size=1
                 )
                 self.assertEqual(
                     [t["amount"] for t in response["transactions"]], expected
@@ -211,6 +249,23 @@ class RecurringTest(BankAnalyticsTest):
         )
         payment = compute_recurring_transactions().recurring[0].transactions[0]
         self.assertEqual((payment.avg_amount, len(payment.occurrences)), (-12, 3))
+
+    def test_a_short_period_shows_the_whole_subscription(self):
+        self.add(
+            *[(f"2026-0{m}-03", "Netflix", -12) for m in range(1, 7)],
+            *[(f"2026-0{m}-01", "Hulu", -9) for m in range(1, 6)],
+        )
+        expected = [("Netflix", 6)]
+        self.assertEqual(self.recurring(start_date="2026-06-01"), expected)
+        self.assertEqual(self.recurring(start_date="2026-05-20"), expected)
+        self.assertEqual(self.recurring(start_date="2026-06-04"), [])
+
+    def test_filters_do_not_revive_a_cancelled_subscription(self):
+        self.add(
+            *[(f"2026-0{m}-03", "Netflix", -12) for m in range(1, 5)],
+            ("2026-06-20", "Lidl", -5),
+        )
+        self.assertEqual(self.recurring(description="netflix"), [])
 
     def test_two_similar_purchases_are_not_a_subscription(self):
         self.add(("2026-03-01", "Dinner", -20), ("2026-03-31", "Dinner", -24))

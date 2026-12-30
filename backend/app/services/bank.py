@@ -1,8 +1,9 @@
 import asyncio
 from collections import defaultdict
+from dataclasses import replace
 from datetime import timedelta
 import io
-from typing import List
+from typing import List, Optional
 import pandas as pd
 import csv
 import os
@@ -14,15 +15,16 @@ import xlrd
 
 from ..schemas.coverage import ImportCoverage
 from ..schemas.bank import (
+    BankFilters,
+    CashFlowPoint,
     CategoriesPieResponse,
     CategoryBreakdown,
-    CategoryTrend,
     RecurringCategoryGroup,
     RecurringResponse,
     RecurringTransaction,
     RecurringTransactionPoint,
-    TopCategoriesResponse,
-    WeeklySpending,
+    SummaryResponse,
+    SummaryTotals,
 )
 
 from ..repositories.bank import (
@@ -37,7 +39,9 @@ from ..repositories.categories import fetch_ignored_phrases
 
 from ..constants.health import AVERAGE_DAYS_PER_MONTH
 from ..constants.bank import (
+    CASH_FLOW_PERIODS,
     DEFAULT_SUMMARY_AGGREGATION_DAYS,
+    INCOME,
     INGRO_CARD_PAYMENT,
     INGRO_DETAILS,
     INGRO_HEADER,
@@ -52,9 +56,10 @@ from ..constants.bank import (
     REVOLUT_MAIN_PRODUCT,
     STATEMENT_TIME_FORMATS,
     STORED_CURRENCY,
+    UNCATEGORIZED,
     Bank,
 )
-from .categories import categorize_transactions, suggest_word
+from .categories import categorize_transactions, suggest_word, without_accents
 from .prices import get_exchange_rates
 
 
@@ -512,24 +517,44 @@ def split_by_account(df: pd.DataFrame) -> List[tuple[Bank, pd.DataFrame]]:
     return []
 
 
+def search_text(text: str) -> str:
+    return "".join(without_accents(text).casefold().split())
+
+
+def filter_transactions(df: pd.DataFrame, filters: BankFilters) -> pd.DataFrame:
+    if filters.category:
+        df = df[df["category"].str.lower() == filters.category.lower()]
+    if filters.subcategory:
+        df = df[df["subcategory"].str.lower() == filters.subcategory.lower()]
+    if filters.description:
+        descriptions = df["description"].fillna("").map(search_text)
+        df = df[
+            descriptions.str.contains(search_text(filters.description), regex=False)
+        ]
+    return df
+
+
+def get_wallet(filters: BankFilters) -> Optional[pd.DataFrame]:
+    records, _ = get_bank_records(
+        start_date=filters.start_date,
+        end_date=filters.end_date,
+        source_bank=filters.bank,
+        page=None,
+    )
+    return categorize_transactions(records) if records else None
+
+
 def get_bank_transactions(
-    start_date=None,
-    end_date=None,
-    bank=None,
-    description=None,
-    order="asc",
-    category=None,
-    subcategory=None,
-    page=1,
-    page_size=50,
+    filters: BankFilters = BankFilters(), order="asc", page=1, page_size=50
 ):
-    use_sql_pagination = not category and not subcategory
+    use_sql_pagination = not (
+        filters.category or filters.subcategory or filters.description
+    )
 
     records, total_count = get_bank_records(
-        start_date=start_date,
-        end_date=end_date,
-        source_bank=bank,
-        description=description,
+        start_date=filters.start_date,
+        end_date=filters.end_date,
+        source_bank=filters.bank,
         order=order,
         page=page if use_sql_pagination else None,
         page_size=page_size if use_sql_pagination else None,
@@ -540,18 +565,16 @@ def get_bank_transactions(
 
     df = categorize_transactions(records)
 
-    if category:
-        df = df[df["category"].str.lower() == category.lower()]
-    if subcategory:
-        df = df[df["subcategory"].str.lower() == subcategory.lower()]
-
     if not use_sql_pagination:
+        df = filter_transactions(df, filters)
         total_count = len(df)
         start_idx = (page - 1) * page_size
-        end_idx = start_idx + page_size
-        df = df.iloc[start_idx:end_idx]
+        df = df.iloc[start_idx : start_idx + page_size]
 
-    df = df.assign(suggested_word=df["description"].map(suggest_word))
+    if df.empty:
+        return None
+
+    df = df.assign(name=df["description"].map(suggest_word))
     total_pages = (total_count + page_size - 1) // page_size
 
     return {
@@ -563,8 +586,8 @@ def get_bank_transactions(
             "total_pages": total_pages,
         },
         "meta": {
-            "start_date": start_date,
-            "end_date": end_date,
+            "start_date": filters.start_date,
+            "end_date": filters.end_date,
         },
     }
 
@@ -573,192 +596,102 @@ def get_distinct_banks():
     return {"banks": get_all_banks()}
 
 
-def compute_summary(transactions):
-    total_income = 0
-    total_spent = 0
-
-    for tx in transactions:
-        amount = tx.get("amount") or 0
-        if amount >= 0:
-            total_income += amount
-        else:
-            total_spent += abs(amount)
-
-    return {
-        "total_income": total_income,
-        "total_spent": total_spent,
-        "net_savings": total_income - total_spent,
-    }
+def is_income(df: pd.DataFrame) -> pd.Series:
+    is_unsorted_income = (df["category"] == UNCATEGORIZED) & (df["amount"] > 0)
+    return (df["category"].str.lower() == INCOME.lower()) | is_unsorted_income
 
 
-def compute_daily_flows(transactions_df: pd.DataFrame, aggregate_days):
-    transactions_df["date"] = pd.to_datetime(transactions_df["date"])
-
-    transactions_df["inflow"] = transactions_df["amount"].apply(
-        lambda x: x if x > 0 else 0
-    )
-    transactions_df["outflow"] = transactions_df["amount"].apply(
-        lambda x: abs(x) if x < 0 else 0
+def compute_cash_flow(
+    df: pd.DataFrame, wallet: pd.DataFrame, balance: str, aggregate_days: int
+) -> List[CashFlowPoint]:
+    frequency = CASH_FLOW_PERIODS.get(aggregate_days, "D")
+    wallet_periods = pd.to_datetime(wallet["date"]).dt.to_period(frequency)
+    periods = pd.period_range(
+        wallet_periods.min(), wallet_periods.max(), freq=frequency
     )
 
-    if aggregate_days == 7:
-        transactions_df["period"] = (
-            transactions_df["date"]
-            .dt.to_period("W")
-            .apply(lambda p: p.start_time.date())
-        )
-    elif aggregate_days == 30:
-        transactions_df["period"] = (
-            transactions_df["date"]
-            .dt.to_period("M")
-            .apply(lambda p: p.start_time.date())
-        )
-    else:
-        transactions_df["period"] = transactions_df["date"].dt.date
-
-    summary = (
-        transactions_df.sort_values("date", kind="stable")
-        .groupby("period", as_index=False)
-        .agg(
-            inflow=("inflow", "sum"),
-            outflow=("outflow", "sum"),
-            unified_balance=("unified_balance", "last"),
-        )
-        .rename(columns={"period": "date"})
-        .sort_values("date")
-    )
-
-    return [
-        {
-            "date": row["date"],
-            "inflow": float(row["inflow"]),
-            "outflow": float(row["outflow"]),
-            "unified_balance": (
-                float(row["unified_balance"])
-                if row["unified_balance"] is not None
-                else None
-            ),
-        }
-        for _, row in summary.iterrows()
-    ]
-
-
-def get_full_summary(aggregate_days, start_date=None, end_date=None):
-    records, _ = get_bank_records(
-        start_date=start_date,
-        end_date=end_date,
-        page=None,
-        page_size=None,
-    )
-    if not records:
-        return None
-
-    transactions_df = categorize_transactions(records)
-    summary = compute_summary(records)
-    chart_data = compute_daily_flows(
-        transactions_df,
-        aggregate_days if aggregate_days else DEFAULT_SUMMARY_AGGREGATION_DAYS,
-    )
-
-    return {
-        "summary": summary,
-        "chart_data": chart_data,
-    }
-
-
-def compute_categories_pie(start_date, end_date, bank):
-    records, _ = get_bank_records(
-        start_date=start_date,
-        end_date=end_date,
-        source_bank=bank,
-        page=None,
-        page_size=None,
-    )
-    if not records:
-        return None
-
-    df = categorize_transactions(records)
-    df = df[df["amount"] < 0].copy()
-    df["value"] = df["amount"].abs()
-
-    grouped = df.groupby(["category"], as_index=False)["value"].sum()
-    total = grouped["value"].sum()
-
-    grouped["value"] = grouped["value"].round(2)
-    grouped["percentage"] = ((grouped["value"] / total) * 100).round(2)
-
-    categories = [
-        CategoryBreakdown(
-            category=row["category"],
-            subcategory=None,
-            value=float(row["value"]),
-            percentage=float(row["percentage"]),
-        )
-        for _, row in grouped.iterrows()
-    ]
-
-    return CategoriesPieResponse(
-        categories=categories, total_spent=float(total.round(2))
-    )
-
-
-def compute_top_categories(start_date, end_date, bank):
-    records, _ = get_bank_records(
-        start_date=start_date,
-        end_date=end_date,
-        source_bank=bank,
-        page=None,
-        page_size=None,
-    )
-    if not records:
-        return None
-
-    df = categorize_transactions(records)
-    df["date"] = pd.to_datetime(df["date"])
-    df["month"] = df["date"].dt.to_period("M")
-    df["abs_amount"] = df["amount"].apply(lambda x: abs(x) if x < 0 else 0)
-
-    latest = df["month"].max()
-    latest_month_df = df[df["month"] == latest].copy()
-
-    totals = latest_month_df.groupby("category")["abs_amount"].sum().round(2)
-    top5 = totals[totals > 0].nlargest(5)
-
-    latest_month_df["week_start"] = (
-        latest_month_df["date"].dt.to_period("W").apply(lambda r: r.start_time)
-    )
-
-    weekly = (
-        latest_month_df.groupby(["category", "week_start"], as_index=False)[
-            "abs_amount"
+    flows = (
+        df.groupby(pd.to_datetime(df["date"]).dt.to_period(frequency))[
+            ["inflow", "outflow"]
         ]
         .sum()
-        .sort_values(["category", "week_start"])
+        .reindex(periods, fill_value=0)
+    )
+    balances = wallet.groupby(wallet_periods)[balance].last().reindex(periods).ffill()
+
+    return [
+        CashFlowPoint(
+            date=period.start_time.date(),
+            inflow=round(inflow, 2),
+            outflow=round(outflow, 2),
+            balance=None if pd.isna(period_balance) else period_balance,
+        )
+        for period, inflow, outflow, period_balance in zip(
+            periods, flows["inflow"], flows["outflow"], balances
+        )
+    ]
+
+
+def get_full_summary(
+    filters: BankFilters = BankFilters(), aggregate_days: Optional[int] = None
+) -> Optional[SummaryResponse]:
+    wallet = get_wallet(filters)
+    if wallet is None:
+        return None
+
+    df = filter_transactions(wallet, filters)
+    if df.empty:
+        return None
+
+    income = is_income(df)
+    df = df.assign(
+        inflow=df["amount"].where(income, 0), outflow=-df["amount"].where(~income, 0)
+    )
+    total_income, total_spent = df["inflow"].sum(), df["outflow"].sum()
+
+    balance = "balance" if filters.bank else "unified_balance"
+    chart_data = compute_cash_flow(
+        df, wallet, balance, aggregate_days or DEFAULT_SUMMARY_AGGREGATION_DAYS
     )
 
-    top_categories = []
-    for cat, amount in top5.items():
-        weekly_cat = weekly[weekly["category"] == cat]
+    return SummaryResponse(
+        summary=SummaryTotals(
+            total_income=round(total_income, 2),
+            total_spent=round(total_spent, 2),
+            net_savings=round(total_income - total_spent, 2),
+            balance=chart_data[-1].balance,
+        ),
+        chart_data=chart_data,
+    )
 
-        weekly_distribution = [
-            WeeklySpending(
-                week_start=w["week_start"].strftime("%Y-%m-%d"),
-                amount=float(w["abs_amount"]),
+
+def compute_categories_pie(
+    filters: BankFilters = BankFilters(),
+) -> Optional[CategoriesPieResponse]:
+    wallet = get_wallet(filters)
+    if wallet is None:
+        return None
+
+    df = filter_transactions(wallet, filters)
+    if df.empty:
+        return None
+
+    names = ["category", "subcategory"] if filters.category else ["category"]
+    spent = -df[~is_income(df)].groupby(names)["amount"].sum().round(2)
+    spent = spent[spent > 0].sort_values(ascending=False).reset_index()
+    total = spent["amount"].sum()
+
+    return CategoriesPieResponse(
+        categories=[
+            CategoryBreakdown(
+                category=row["category"],
+                subcategory=row.get("subcategory") or None,
+                value=row["amount"],
+                percentage=round(row["amount"] / total * 100, 2),
             )
-            for _, w in weekly_cat.iterrows()
-        ]
-
-        top_categories.append(
-            CategoryTrend(
-                category=cat,
-                amount=float(amount),
-                weekly_distribution=weekly_distribution,
-            )
-        )
-
-    return TopCategoriesResponse(
-        month=str(latest),
-        top_categories=top_categories,
+            for row in spent.to_dict(orient="records")
+        ],
+        total_spent=round(total, 2),
     )
 
 
@@ -825,40 +758,24 @@ def since_price_change(payments: pd.DataFrame) -> pd.DataFrame:
 
 
 def compute_recurring_transactions(
-    start_date=None,
-    end_date=None,
-    bank=None,
+    filters: BankFilters = BankFilters(),
     min_occurrences=MIN_RECURRING_PAYMENTS,
     sim_threshold=80,
 ):
-    records, _ = get_bank_records(
-        start_date=start_date,
-        end_date=end_date,
-        source_bank=bank,
-        page=None,
-        page_size=None,
+    history = get_wallet(replace(filters, start_date=None))
+    if history is None:
+        return RecurringResponse(recurring=[])
+
+    history["date"] = pd.to_datetime(history["date"])
+    active_cutoff = max(
+        history["date"].max() - timedelta(days=35), pd.Timestamp(filters.start_date or 0)
     )
 
-    if not records:
-        return RecurringResponse(recurring=[])
-
-    df = categorize_transactions(records)
-
-    if df.empty:
-        return RecurringResponse(recurring=[])
-
-    df["date"] = pd.to_datetime(df["date"], errors="coerce")
-    df["amount"] = pd.to_numeric(df["amount"], errors="coerce")
-    df["name"] = payment_names(df)
-
-    df = df.dropna(subset=["date", "amount"])
-    df = df[df["name"] != ""].copy()
-
-    if df.empty:
-        return RecurringResponse(recurring=[])
+    df = filter_transactions(history, filters)
+    df = df.assign(name=payment_names(df))
+    df = df[df["name"] != ""]
 
     recurring = []
-    active_cutoff = df["date"].max() - timedelta(days=35)
 
     for group in group_similar_payments(df, sim_threshold):
         sub = df[df["name"].isin(group)]
@@ -894,8 +811,10 @@ def compute_recurring_transactions(
         tx_end_date = sub["date"].max().date()
         category = sub["category"].iloc[0] if "category" in sub.columns else "Other"
 
+        description = sub["description"].iloc[-1]
         tx = RecurringTransaction(
-            description=sub["description"].iloc[0],
+            name=suggest_word(description),
+            description=description,
             avg_amount=round(amount_mean, 2),
             occurrences=occurrences,
             frequency="Monthly",

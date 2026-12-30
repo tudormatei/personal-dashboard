@@ -12,6 +12,7 @@ INGRO_PAYEE = r"(?:Tranzactie la|Ordonator|Beneficiar):\s*([^\n]+)"
 STORED_CURRENCY = "EUR"
 
 UNCATEGORIZED = "Other"
+INCOME = "Income"
 TRANSFERS = ("Transfers", "People")
 
 TRANSFER_PREFIX = r"^(?:transfer (?:to|from)|payment from)\s+"
@@ -25,6 +26,7 @@ TRANSFER_TYPES = ("transfer", "incasare")
 MAX_WORD_EXAMPLES = 50
 
 DEFAULT_SUMMARY_AGGREGATION_DAYS = 7
+CASH_FLOW_PERIODS = {7: "W", 30: "M"}
 
 
 class Bank(Enum):

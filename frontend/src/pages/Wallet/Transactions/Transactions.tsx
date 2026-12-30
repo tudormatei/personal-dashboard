@@ -1,190 +1,94 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { SubHeader } from "../../../components/Typography/Headings";
-import type { AlertData, DateRange } from "../../../types/types";
+import type { AlertData } from "../../../types/types";
 import Alert from "../../../components/Alert/Alert";
-import type { operations } from "../../../types/api-routes";
-import {
-  DashboardGrid,
-  Section,
-} from "../../../components/Layout/Layout";
-import {
-  formatBank,
-  formatDateTime,
-  formatMoney,
-} from "../../../utils/utils";
+import type { components } from "../../../types/api-routes";
+import { Section, SectionHeader } from "../../../components/Layout/Layout";
+import { formatBank, formatDate, formatMoney } from "../../../utils/utils";
 import PhoneList from "../../../components/PhoneList/PhoneList";
 import Table from "../../../components/Table/Table";
 import { useIsPhone } from "../../../hooks/useIsPhone";
-import Input from "../../../components/Input/Input";
 import Button from "../../../components/Button/Button";
 import Select from "../../../components/Select/Select";
 import { colors } from "../../../constants/styling";
 import Loader from "../../../components/Loader/Loader";
 import Toast from "../../../components/Toast/Toast";
-import {
-  getCategoryNames,
-  getSubcategoryNames,
-  requestBank,
-  type CategoriesData,
-  type Category,
-  type CategoryWord,
+import type {
+  CategoriesData,
+  Category,
+  CategoryWord,
 } from "../Categories/api";
+import { formatEmpty, toParams, type WalletQuery } from "../query";
+import { useBankData } from "../useBankData";
 import CategoryDialog from "./CategoryDialog";
+import { getDetails, getName, type Transaction } from "./transaction";
+import TransactionDialog from "./TransactionDialog";
 import {
   CategoryButton,
   Pagination,
   SubcategoryCell,
 } from "./Transactions.styled";
 
-type TransactionsResponse =
-  operations["get_transactions_api_bank_transactions_get"]["responses"][200]["content"]["application/json"];
-
-type BanksResponse =
-  operations["get_available_api_bank__get"]["responses"][200]["content"]["application/json"];
-
-type Transaction = NonNullable<TransactionsResponse>["transactions"][number];
+type TransactionsData = components["schemas"]["TransactionsResponse"];
 
 type TransactionsProps = {
-  range: DateRange;
+  query: WalletQuery;
+  categories: Category[];
   onCategoryChange: () => void;
 };
 
-const SEARCH_DEBOUNCE_MS = 300;
+const getAmountColor = (amount: number) =>
+  amount >= 0 ? colors.charts.profit : colors.charts.loss;
 
-const Transactions = ({ range, onCategoryChange }: TransactionsProps) => {
+const Transactions = ({
+  query,
+  categories,
+  onCategoryChange,
+}: TransactionsProps) => {
   const isPhone = useIsPhone();
 
-  const [loading, setLoading] = useState(false);
-  const [alert, setAlert] = useState<AlertData | null>(null);
-
-  const [walletData, setWalletData] = useState<TransactionsResponse>(null);
-  const [availableBanks, setAvailableBanks] = useState<string[]>();
-  const [categories, setCategories] = useState<Category[]>([]);
   const [changing, setChanging] = useState<Transaction | null>(null);
+  const [shown, setShown] = useState<Transaction | null>(null);
   const [toast, setToast] = useState<AlertData | null>(null);
-
-  const [descriptionInput, setDescriptionInput] = useState("");
-  const [descriptionFilter, setDescriptionFilter] = useState("");
-  const [sourceBankFilter, setSourceBankFilter] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [subcategoryFilter, setSubcategoryFilter] = useState("");
   const [sortOrder, setSortOrder] = useState("desc");
-  const [page, setPage] = useState(1);
-  const latestRequest = useRef(0);
+  const [selected, setSelected] = useState({ list: "", page: 1 });
 
-  useEffect(() => {
-    const timeout = setTimeout(
-      () => setDescriptionFilter(descriptionInput),
-      SEARCH_DEBOUNCE_MS,
-    );
-    return () => clearTimeout(timeout);
-  }, [descriptionInput]);
+  const params = toParams(query);
+  params.set("order", sortOrder);
+  const list = params.toString();
+  params.set("page", `${selected.list === list ? selected.page : 1}`);
 
-  useEffect(() => {
-    const fetchBanks = async () => {
-      setAlert(null);
-      try {
-        const res = await fetch("/api/bank/");
-        if (!res.ok) throw new Error();
-        const data = (await res.json()) as BanksResponse;
-        setAvailableBanks(data.banks);
-      } catch {
-        setAlert({ text: "Failed to load banks", type: "error" });
-      }
-    };
-
-    const fetchCategories = async () => {
-      const { data, error } = await requestBank<CategoriesData>(
-        "categories",
-        "Failed to load categories",
-      );
-      if (data) setCategories(data.categories);
-      else setAlert({ text: error, type: "error" });
-    };
-
-    fetchCategories();
-    fetchBanks();
-  }, []);
-
-  const fetchWallet = useCallback(
-    async (pageNumber = 1, keepShown = false) => {
-      const requestId = ++latestRequest.current;
-      setAlert(null);
-      if (!keepShown) {
-        setLoading(true);
-        setWalletData(null);
-      }
-
-      const params = new URLSearchParams({
-        start_date: range.start,
-        end_date: range.end,
-      });
-      if (descriptionFilter) params.set("description", descriptionFilter);
-      if (sourceBankFilter) params.set("bank", sourceBankFilter);
-      if (categoryFilter) params.set("category", categoryFilter);
-      if (subcategoryFilter) params.set("subcategory", subcategoryFilter);
-      params.set("order", sortOrder);
-      params.set("page", pageNumber.toString());
-
-      try {
-        const res = await fetch(`/api/bank/transactions?${params.toString()}`);
-        if (!res.ok) throw new Error("Failed to fetch transactions");
-
-        const json = (await res.json()) as TransactionsResponse;
-        if (requestId !== latestRequest.current) return;
-
-        if (!json || json.transactions.length === 0) {
-          setWalletData(null);
-          setAlert({ text: "No transactions found for this period", type: "info" });
-          return;
-        }
-
-        setWalletData(json);
-        setPage(pageNumber);
-      } catch {
-        if (requestId !== latestRequest.current) return;
-
-        setAlert({ text: "Failed to load transactions", type: "error" });
-        setWalletData(null);
-      } finally {
-        if (requestId === latestRequest.current) setLoading(false);
-      }
-    },
-    [
-      range,
-      descriptionFilter,
-      sourceBankFilter,
-      sortOrder,
-      categoryFilter,
-      subcategoryFilter,
-    ],
+  const { data, error, loading } = useBankData<TransactionsData>(
+    `transactions?${params.toString()}`,
+    "Failed to load transactions",
+    query.version,
   );
-
-  useEffect(() => {
-    fetchWallet();
-  }, [fetchWallet]);
+  const { page, page_size, total_pages } = data?.pagination ?? {
+    page: 1,
+    page_size: 0,
+    total_pages: 1,
+  };
 
   const handleCategorySaved = (
-    data: CategoriesData,
+    _: CategoriesData,
     { word, category, subcategory }: CategoryWord,
   ) => {
-    setCategories(data.categories);
     setChanging(null);
     setToast({
       text: `${word} moved to ${category}, ${subcategory}`,
       type: "success",
     });
-    void fetchWallet(categoryFilter ? 1 : page, true);
+    if (query.filters.category) setSelected({ list, page: 1 });
     onCategoryChange();
   };
 
   return (
-    <Section>
+    <Section aria-busy={loading}>
       <Toast toast={toast} setToast={setToast} />
       {changing && (
         <CategoryDialog
           description={changing.description}
-          suggestedWord={changing.suggested_word}
+          suggestedWord={changing.name}
           category={changing.category ?? ""}
           subcategory={changing.subcategory ?? ""}
           categories={categories}
@@ -192,109 +96,48 @@ const Transactions = ({ range, onCategoryChange }: TransactionsProps) => {
           onClose={() => setChanging(null)}
         />
       )}
+      {shown && (
+        <TransactionDialog transaction={shown} onClose={() => setShown(null)} />
+      )}
 
-      <SubHeader>Transactions</SubHeader>
-      <DashboardGrid>
-        <Select
-          label="Bank"
-          value={sourceBankFilter}
-          onChange={(val) => setSourceBankFilter(val ?? "")}
-          options={[
-            { label: "All Banks", value: "" },
-            ...(availableBanks?.map((bank) => ({
-              label: formatBank(bank),
-              value: bank,
-            })) || []),
-          ]}
-        />
-        <Select
-          label="Category"
-          value={categoryFilter}
-          onChange={(val) => {
-            setCategoryFilter(val ?? "");
-            setSubcategoryFilter("");
-          }}
-          options={[
-            { label: "All Categories", value: "" },
-            ...[...getCategoryNames(categories), "Other"].map((name) => ({
-              label: name,
-              value: name,
-            })),
-          ]}
-        />
-        <Select
-          label="Subcategory"
-          value={subcategoryFilter}
-          onChange={(val) => setSubcategoryFilter(val ?? "")}
-          disabled={categoryFilter === "" || categoryFilter === "Other"}
-          options={[
-            { label: "All Subcategories", value: "" },
-            ...getSubcategoryNames(categories, categoryFilter).map((name) => ({
-              label: name,
-              value: name,
-            })),
-          ]}
-        />
-
-        <Input
-          aria-label="Search description"
-          placeholder="Search description..."
-          value={descriptionInput}
-          onChange={(e) => setDescriptionInput(e.target.value)}
-        />
+      <SectionHeader>
+        <SubHeader>Transactions</SubHeader>
         <Select
           label="Order"
           value={sortOrder}
-          onChange={(val) => setSortOrder(val ?? "desc")}
+          onChange={(order) => setSortOrder(order ?? "desc")}
           options={[
             { label: "Newest First", value: "desc" },
             { label: "Oldest First", value: "asc" },
           ]}
         />
-      </DashboardGrid>
+      </SectionHeader>
 
-      {loading && <Loader text="Loading transactions..." />}
-      {alert && <Alert {...alert} />}
+      {loading && !data && <Loader text="Loading transactions..." />}
+      {error && <Alert text={error} type="error" />}
+      {!loading && !error && !data && (
+        <Alert text={formatEmpty("transactions", query.filters)} type="info" />
+      )}
 
-      {walletData?.transactions && (
+      {data && (
         <>
           {isPhone ? (
             <PhoneList
               empty="No transactions found for this period"
               scrollable
-              items={walletData.transactions.map((tx) => ({
+              items={data.transactions.map((tx) => ({
                 key: tx.id,
-                title: tx.description || tx.type || "-",
-                subtitle: `${formatDateTime(tx.date)}, ${tx.category}`,
+                title: getName(tx),
+                subtitle: `${formatDate(tx.date)}, ${tx.category}`,
                 value: (
-                  <span
-                    style={{
-                      color:
-                        tx.amount >= 0
-                          ? colors.charts.profit
-                          : colors.charts.loss,
-                    }}
-                  >
+                  <span style={{ color: getAmountColor(tx.amount) }}>
                     {formatMoney(tx.amount, "EUR")}
                   </span>
                 ),
                 details: [
-                  ["Description", tx.description || "-"],
-                  ["Type", tx.type || "-"],
-                  ["Subcategory", tx.subcategory || "-"],
+                  ...getDetails(tx),
                   [
-                    "Balance",
-                    tx.balance !== null ? formatMoney(tx.balance, "EUR") : "-",
-                  ],
-                  [
-                    "Total Balance",
-                    tx.unified_balance !== null
-                      ? formatMoney(tx.unified_balance, "EUR")
-                      : "-",
-                  ],
-                  ["Bank", formatBank(tx.source_bank)],
-                  [
-                    "Category",
+                    "Change Category",
                     <Button
                       key="category"
                       variant="quiet"
@@ -314,42 +157,24 @@ const Transactions = ({ range, onCategoryChange }: TransactionsProps) => {
               headers={[
                 { label: "No.", className: "number widest" },
                 "Date",
-                { label: "Type", className: "wider" },
-                { label: "Amount (EUR)", className: "number" },
-                { label: "Balance (EUR)", className: "number widest" },
-                { label: "Total Balance (EUR)", className: "number wider" },
-                "Category",
-                { label: "Subcategory", className: "widest" },
                 { label: "Description", className: "truncate" },
-                "Bank",
+                "Category",
+                { label: "Subcategory", className: "wider" },
+                { label: "Bank", className: "wider" },
+                { label: "Amount (EUR)", className: "number" },
+                { label: "Total Balance (EUR)", className: "number widest" },
+                { label: "Details", className: "action", hidden: true },
               ]}
               scrollable
             >
-              {walletData.transactions.map((tx, i) => (
-                <tr key={i}>
+              {data.transactions.map((tx, i) => (
+                <tr key={tx.id}>
                   <td className="number widest">
-                    {i + 1 + (page - 1) * walletData.pagination.page_size}
+                    {i + 1 + (page - 1) * page_size}
                   </td>
-                  <td>{formatDateTime(tx.date)}</td>
-                  <td className="wider">{tx.type ?? "-"}</td>
-                  <td
-                    className="number"
-                    style={{
-                      color:
-                        tx.amount >= 0
-                          ? colors.charts.profit
-                          : colors.charts.loss,
-                    }}
-                  >
-                    {formatMoney(tx.amount)}
-                  </td>
-                  <td className="number widest">
-                    {tx.balance !== null ? formatMoney(tx.balance) : "-"}
-                  </td>
-                  <td className="number wider">
-                    {tx.unified_balance !== null
-                      ? formatMoney(tx.unified_balance)
-                      : "-"}
+                  <td>{formatDate(tx.date)}</td>
+                  <td className="truncate" title={tx.description}>
+                    {getName(tx)}
                   </td>
                   <td>
                     {tx.category && (
@@ -364,17 +189,35 @@ const Transactions = ({ range, onCategoryChange }: TransactionsProps) => {
                       </CategoryButton>
                     )}
                   </td>
-                  <td className="widest">
+                  <td className="wider">
                     {tx.subcategory ? (
                       <SubcategoryCell>{tx.subcategory}</SubcategoryCell>
                     ) : (
-                      tx.type && <SubcategoryCell>{tx.type}</SubcategoryCell>
+                      "-"
                     )}
                   </td>
-                  <td className="truncate" title={tx.description || ""}>
-                    {tx.description}
+                  <td className="wider">{formatBank(tx.source_bank)}</td>
+                  <td
+                    className="number"
+                    style={{ color: getAmountColor(tx.amount) }}
+                  >
+                    {formatMoney(tx.amount)}
                   </td>
-                  <td>{formatBank(tx.source_bank)}</td>
+                  <td className="number widest">
+                    {tx.unified_balance == null
+                      ? "-"
+                      : formatMoney(tx.unified_balance)}
+                  </td>
+                  <td className="action">
+                    <Button
+                      variant="quiet"
+                      size="small"
+                      aria-label={`Details of ${getName(tx)}`}
+                      onClick={() => setShown(tx)}
+                    >
+                      Details
+                    </Button>
+                  </td>
                 </tr>
               ))}
             </Table>
@@ -383,19 +226,19 @@ const Transactions = ({ range, onCategoryChange }: TransactionsProps) => {
             <Button
               variant="quiet"
               size="small"
-              disabled={page <= 1}
-              onClick={() => fetchWallet(page - 1)}
+              disabled={loading || page <= 1}
+              onClick={() => setSelected({ list, page: page - 1 })}
             >
               Previous
             </Button>
             <span>
-              Page {page} of {walletData.pagination.total_pages}
+              Page {page} of {total_pages}
             </span>
             <Button
               variant="quiet"
               size="small"
-              disabled={page >= walletData.pagination.total_pages}
-              onClick={() => fetchWallet(page + 1)}
+              disabled={loading || page >= total_pages}
+              onClick={() => setSelected({ list, page: page + 1 })}
             >
               Next
             </Button>

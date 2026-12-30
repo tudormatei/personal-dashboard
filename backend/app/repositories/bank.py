@@ -81,7 +81,6 @@ def get_bank_records(
     source_bank=None,
     start_date=None,
     end_date=None,
-    description=None,
     order: str = "asc",
     page: int | None = 1,
     page_size: int | None = 50,
@@ -107,10 +106,6 @@ def get_bank_records(
     if end_date:
         query += " AND date(date) <= ?"
         params.append(end_date)
-
-    if description:
-        query += " AND instr(lower(description), lower(?)) > 0"
-        params.append(description)
 
     order = order.lower()
     if order not in ("asc", "desc"):

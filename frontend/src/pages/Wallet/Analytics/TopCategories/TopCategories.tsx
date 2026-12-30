@@ -12,33 +12,39 @@ import { Section } from "../../../../components/Layout/Layout";
 import { SubHeader } from "../../../../components/Typography/Headings";
 import { chartStyles, colors } from "../../../../constants/styling";
 import { useChartStyles } from "../../../../hooks/useChartStyles";
-import type { operations } from "../../../../types/api-routes";
-import { formatMoney, formatMonth, formatNumber } from "../../../../utils/utils";
+import type { components } from "../../../../types/api-routes";
+import { formatMoney, formatNumber } from "../../../../utils/utils";
 
-type TopCategoriesReponse = NonNullable<
-  operations["get_top_categories_api_bank_top_categories_get"]["responses"][200]["content"]["application/json"]
->;
+const SHOWN_CATEGORIES = 5;
 
-const TopCategories = ({
-  topCategories,
-}: {
-  topCategories: TopCategoriesReponse;
-}) => {
+type TopCategoriesProps = {
+  categories: components["schemas"]["CategoryBreakdown"][];
+};
+
+const TopCategories = ({ categories }: TopCategoriesProps) => {
   const chart = useChartStyles();
-  const month = formatMonth(topCategories.month);
+  const top = categories
+    .slice(0, SHOWN_CATEGORIES)
+    .map(({ category, subcategory, value }) => ({
+      name: subcategory ?? category,
+      amount: value,
+    }));
 
   return (
     <Section>
-      <SubHeader>Top 5 Spending Categories ({month})</SubHeader>
+      <SubHeader>
+        Top 5 Spending{" "}
+        {categories[0].subcategory ? "Subcategories" : "Categories"}
+      </SubHeader>
       <ResponsiveContainer width="100%" height={chartStyles.height}>
         <BarChart
-          data={topCategories.top_categories}
+          data={top}
           layout="vertical"
           margin={chart.margin}
         >
           <CartesianGrid {...chartStyles.grid} />
           <XAxis {...chart.xAxis} type="number" tickFormatter={formatNumber} />
-          <YAxis {...chart.categoryAxis} dataKey="category" />
+          <YAxis {...chart.categoryAxis} dataKey="name" />
           <Tooltip
             {...chart.tooltip}
             content={

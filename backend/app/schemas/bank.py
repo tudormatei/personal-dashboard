@@ -1,6 +1,17 @@
+from dataclasses import dataclass
 from datetime import date, datetime
 from pydantic import BaseModel, Field
 from typing import Optional, List
+
+
+@dataclass(frozen=True)
+class BankFilters:
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    bank: Optional[str] = None
+    category: Optional[str] = None
+    subcategory: Optional[str] = None
+    description: Optional[str] = None
 
 
 class UploadResponse(BaseModel):
@@ -27,7 +38,7 @@ class Transaction(BaseModel):
     source_bank: Optional[str] = None
     category: Optional[str] = None
     subcategory: Optional[str] = None
-    suggested_word: str
+    name: str
 
 
 class TransactionPagination(BaseModel):
@@ -55,13 +66,14 @@ class CashFlowPoint(BaseModel):
     date: date
     inflow: float
     outflow: float
-    unified_balance: Optional[float] = None
+    balance: Optional[float] = None
 
 
 class SummaryTotals(BaseModel):
     total_income: float
     total_spent: float
     net_savings: float
+    balance: Optional[float] = None
 
 
 class SummaryResponse(BaseModel):
@@ -84,22 +96,6 @@ class CategoriesPieResponse(BaseModel):
     total_spent: float
 
 
-class WeeklySpending(BaseModel):
-    week_start: str
-    amount: float
-
-
-class CategoryTrend(BaseModel):
-    category: str
-    amount: float
-    weekly_distribution: List[WeeklySpending] = []
-
-
-class TopCategoriesResponse(BaseModel):
-    month: str
-    top_categories: List[CategoryTrend]
-
-
 class RecurringTransactionPoint(BaseModel):
     date: date
     amount: float
@@ -107,6 +103,7 @@ class RecurringTransactionPoint(BaseModel):
 
 
 class RecurringTransaction(BaseModel):
+    name: str
     description: str
     avg_amount: float
     occurrences: List[RecurringTransactionPoint]

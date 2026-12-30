@@ -329,23 +329,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/bank/top-categories": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Top Categories */
-        get: operations["get_top_categories_api_bank_top_categories_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/bank/recurring": {
         parameters: {
             query?: never;
@@ -820,8 +803,8 @@ export interface components {
             inflow: number;
             /** Outflow */
             outflow: number;
-            /** Unified Balance */
-            unified_balance?: number | null;
+            /** Balance */
+            balance?: number | null;
         };
         /** CashReport */
         CashReport: {
@@ -899,18 +882,6 @@ export interface components {
              * @default []
              */
             words: string[];
-        };
-        /** CategoryTrend */
-        CategoryTrend: {
-            /** Category */
-            category: string;
-            /** Amount */
-            amount: number;
-            /**
-             * Weekly Distribution
-             * @default []
-             */
-            weekly_distribution: components["schemas"]["WeeklySpending"][];
         };
         /** CategoryWordRequest */
         CategoryWordRequest: {
@@ -1291,6 +1262,8 @@ export interface components {
         };
         /** RecurringTransaction */
         RecurringTransaction: {
+            /** Name */
+            name: string;
             /** Description */
             description: string;
             /** Avg Amount */
@@ -1356,6 +1329,8 @@ export interface components {
             total_spent: number;
             /** Net Savings */
             net_savings: number;
+            /** Balance */
+            balance?: number | null;
         };
         /** TimeWeightedReturn */
         TimeWeightedReturn: {
@@ -1370,13 +1345,6 @@ export interface components {
             date: string;
             /** Twr */
             twr: number;
-        };
-        /** TopCategoriesResponse */
-        TopCategoriesResponse: {
-            /** Month */
-            month: string;
-            /** Top Categories */
-            top_categories: components["schemas"]["CategoryTrend"][];
         };
         /** Trade */
         Trade: {
@@ -1423,8 +1391,8 @@ export interface components {
             category?: string | null;
             /** Subcategory */
             subcategory?: string | null;
-            /** Suggested Word */
-            suggested_word: string;
+            /** Name */
+            name: string;
         };
         /** TransactionMeta */
         TransactionMeta: {
@@ -1545,13 +1513,6 @@ export interface components {
             cash: number;
             /** Total */
             total: number;
-        };
-        /** WeeklySpending */
-        WeeklySpending: {
-            /** Week Start */
-            week_start: string;
-            /** Amount */
-            amount: number;
         };
         /** WeightResponse */
         WeightResponse: {
@@ -2197,15 +2158,15 @@ export interface operations {
     get_transactions_api_bank_transactions_get: {
         parameters: {
             query?: {
+                order?: string;
+                page?: number;
+                page_size?: number;
                 start_date?: string | null;
                 end_date?: string | null;
                 bank?: string | null;
-                description?: string | null;
-                order?: string;
                 category?: string | null;
                 subcategory?: string | null;
-                page?: number;
-                page_size?: number;
+                description?: string | null;
             };
             header?: never;
             path?: never;
@@ -2239,6 +2200,10 @@ export interface operations {
                 aggregate_days?: number | null;
                 start_date?: string | null;
                 end_date?: string | null;
+                bank?: string | null;
+                category?: string | null;
+                subcategory?: string | null;
+                description?: string | null;
             };
             header?: never;
             path?: never;
@@ -2272,6 +2237,9 @@ export interface operations {
                 start_date?: string | null;
                 end_date?: string | null;
                 bank?: string | null;
+                category?: string | null;
+                subcategory?: string | null;
+                description?: string | null;
             };
             header?: never;
             path?: never;
@@ -2299,46 +2267,16 @@ export interface operations {
             };
         };
     };
-    get_top_categories_api_bank_top_categories_get: {
-        parameters: {
-            query?: {
-                start_date?: string | null;
-                end_date?: string | null;
-                bank?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TopCategoriesResponse"] | null;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_recurring_transactions_api_bank_recurring_get: {
         parameters: {
             query?: {
+                min_occurrences?: number;
                 start_date?: string | null;
                 end_date?: string | null;
                 bank?: string | null;
-                min_occurrences?: number;
+                category?: string | null;
+                subcategory?: string | null;
+                description?: string | null;
             };
             header?: never;
             path?: never;
@@ -2352,7 +2290,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecurringResponse"] | null;
+                    "application/json": components["schemas"]["RecurringResponse"];
                 };
             };
             /** @description Validation Error */

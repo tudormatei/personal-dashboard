@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { SubHeader } from "../../components/Typography/Headings";
 import Loader from "../../components/Loader/Loader";
 import Alert from "../../components/Alert/Alert";
@@ -11,6 +11,7 @@ import {
   CartesianGrid,
   Legend,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -18,18 +19,19 @@ import {
 } from "recharts";
 import { chartStyles, colors } from "../../constants/styling";
 import {
+  formatBank,
   formatDate,
   formatMoney,
   formatMonth,
   formatWeek,
 } from "../../utils/utils";
-import type { operations } from "../../types/api-routes";
-import type { AlertData, DateRange } from "../../types/types";
+import type { components } from "../../types/api-routes";
 import Select from "../../components/Select/Select";
 import { useChartStyles } from "../../hooks/useChartStyles";
+import { toParams, type WalletQuery } from "./query";
+import { useBankData } from "./useBankData";
 
-type SummaryData =
-  operations["summary_api_bank_summary_get"]["responses"][200]["content"]["application/json"];
+type SummaryData = components["schemas"]["SummaryResponse"];
 
 const INTERVALS = [
   { label: "Daily", value: "1", formatLabel: formatDate },
@@ -37,114 +39,95 @@ const INTERVALS = [
   { label: "Monthly", value: "30", formatLabel: formatMonth },
 ];
 
-const Summary = ({ range }: { range: DateRange }) => {
+const CURRENCY = "EUR";
+
+const Summary = ({ query }: { query: WalletQuery }) => {
   const chart = useChartStyles();
+  const [interval, setInterval] = useState("7");
 
-  const [data, setData] = useState<SummaryData>(null);
-  const [loading, setLoading] = useState(false);
-  const [alert, setAlert] = useState<AlertData | null>(null);
-  const currency = "EUR";
+  const params = toParams(query);
+  params.set("aggregate_days", interval);
 
-  const [aggregateDays, setAggregateDays] = useState<string | null>("7");
-  const [shownInterval, setShownInterval] = useState<string | null>("7");
+  const { data, error, loading } = useBankData<SummaryData>(
+    `summary?${params.toString()}`,
+    "Failed to load summary",
+    query.version,
+  );
 
-  useEffect(() => {
-    let active = true;
-
-    const fetchSummary = async () => {
-      setLoading(true);
-      setAlert(null);
-
-      const params = new URLSearchParams({
-        start_date: range.start,
-        end_date: range.end,
-      });
-      if (aggregateDays !== null) params.set("aggregate_days", aggregateDays);
-
-      try {
-        const res = await fetch(`/api/bank/summary?${params.toString()}`);
-        if (!res.ok) throw new Error();
-
-        const json = (await res.json()) as SummaryData;
-        if (!active) return;
-
-        if (json === null)
-          setAlert({
-            text: "No wallet data found for this period",
-            type: "info",
-          });
-        setData(json);
-        setShownInterval(aggregateDays);
-      } catch {
-        if (!active) return;
-        setAlert({ text: "Failed to load summary", type: "error" });
-        setData(null);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    void fetchSummary();
-    return () => {
-      active = false;
-    };
-  }, [range, aggregateDays]);
+  const { bank, category, description } = query.filters;
+  const balanceName = bank ? `${formatBank(bank)} Balance` : "Total Balance";
+  const cashFlow = data?.chart_data.map((point) => ({
+    ...point,
+    outflow: -point.outflow,
+  }));
 
   return (
     <>
+      {loading && !data && <Loader text="Loading summary..." />}
+      {error && <Alert text={error} type="error" />}
+
       {data && (
-        <Section>
+        <Section aria-busy={loading}>
           <SubHeader>Summary</SubHeader>
           <DashboardGrid>
             <Card
               title="Total In"
-              value={formatMoney(data.summary.total_income, currency)}
+              value={formatMoney(data.summary.total_income, CURRENCY)}
             />
             <Card
               title="Total Out"
-              value={formatMoney(-data.summary.total_spent, currency)}
+              value={formatMoney(-data.summary.total_spent, CURRENCY)}
             />
             <Card
               title="Net Savings"
-              value={formatMoney(data.summary.net_savings, currency)}
+              value={formatMoney(data.summary.net_savings, CURRENCY)}
             />
-            <Card title="Currency" value={currency} />
+            <Card
+              title={balanceName}
+              value={
+                data.summary.balance == null
+                  ? "-"
+                  : formatMoney(data.summary.balance, CURRENCY)
+              }
+            />
           </DashboardGrid>
         </Section>
       )}
 
-      {loading && <Loader text="Loading summary..." />}
-      {alert && <Alert {...alert} />}
-
-      {data && (
-        <Section>
+      {cashFlow && (
+        <Section aria-busy={loading}>
           <SectionHeader>
             <SubHeader>Cash Flow</SubHeader>
             <Select
               label="Cash flow interval"
-              value={aggregateDays}
-              onChange={setAggregateDays}
+              value={interval}
+              onChange={(value) => setInterval(value ?? "7")}
               options={INTERVALS}
             />
           </SectionHeader>
           <ResponsiveContainer width="100%" height={chartStyles.height}>
-            <BarChart data={data.chart_data} margin={chart.margin}>
+            <BarChart
+              data={cashFlow}
+              margin={chart.margin}
+              stackOffset="sign"
+            >
               <CartesianGrid {...chartStyles.grid} />
-              <XAxis {...chart.dateAxis(data.chart_data)} />
-              <YAxis {...chart.yAxis(`Value (${currency})`)} />
+              <XAxis {...chart.dateAxis(cashFlow)} />
+              <YAxis {...chart.yAxis(`Value (${CURRENCY})`)} />
               <Tooltip
                 {...chart.tooltip}
                 content={
                   <ChartTooltip
-                    formatValue={(value) => formatMoney(value, currency)}
+                    formatValue={(value) => formatMoney(value, CURRENCY)}
                     formatLabel={
-                      INTERVALS.find(({ value }) => value === shownInterval)
+                      INTERVALS.find(({ value }) => value === interval)
                         ?.formatLabel
                     }
                   />
                 }
               />
               <Legend {...chartStyles.legend} />
+              <ReferenceLine y={0} stroke={colors.charts.axis} />
               <Bar
                 dataKey="inflow"
                 fill={colors.charts.profit}
@@ -157,13 +140,15 @@ const Summary = ({ range }: { range: DateRange }) => {
                 name="Outflow"
                 stackId="flow"
               />
-              <Line
-                {...chart.line}
-                dataKey="unified_balance"
-                stroke={colors.charts.primary}
-                dot={false}
-                name="Total Value"
-              />
+              {!category && !description && (
+                <Line
+                  {...chart.line}
+                  dataKey="balance"
+                  stroke={colors.charts.primary}
+                  dot={false}
+                  name={balanceName}
+                />
+              )}
             </BarChart>
           </ResponsiveContainer>
         </Section>

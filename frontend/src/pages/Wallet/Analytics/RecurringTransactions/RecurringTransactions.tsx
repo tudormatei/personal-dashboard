@@ -17,15 +17,11 @@ import Table from "../../../../components/Table/Table";
 import { SubHeader } from "../../../../components/Typography/Headings";
 import { chartStyles, colors } from "../../../../constants/styling";
 import { useChartStyles } from "../../../../hooks/useChartStyles";
-import type { components, operations } from "../../../../types/api-routes";
-import {
-  formatDate,
-  formatMoney,
-} from "../../../../utils/utils";
+import type { components } from "../../../../types/api-routes";
+import { formatDate, formatMoney } from "../../../../utils/utils";
+import { CategoryCell } from "../../Transactions/Transactions.styled";
 
-type RecurringResponse = NonNullable<
-  operations["get_recurring_transactions_api_bank_recurring_get"]["responses"][200]["content"]["application/json"]
->;
+type RecurringResponse = components["schemas"]["RecurringResponse"];
 
 type RecurringTransaction = components["schemas"]["RecurringTransaction"];
 
@@ -68,8 +64,12 @@ const PaymentsChart = ({
 
 const RecurringTransactions = ({
   recurring,
+  empty,
+  loading,
 }: {
   recurring: RecurringResponse;
+  empty: string;
+  loading: boolean;
 }) => {
   const [shown, setShown] = useState<RecurringTransaction | null>(null);
   const [visible, setVisible] = useState(PAGE_SIZE);
@@ -79,12 +79,12 @@ const RecurringTransactions = ({
   );
 
   return (
-    <Section>
+    <Section aria-busy={loading}>
       <SubHeader>Recurring Transactions</SubHeader>
 
       {shown && (
         <Dialog
-          title={shown.description}
+          title={shown.name}
           maxWidth={640}
           onClose={() => setShown(null)}
         >
@@ -98,7 +98,7 @@ const RecurringTransactions = ({
       )}
 
       <Table
-        empty="No recurring transactions found for this period"
+        empty={empty}
         headers={[
           { label: "Description", className: "truncate" },
           { label: "Category", className: "wide" },
@@ -109,11 +109,13 @@ const RecurringTransactions = ({
         ]}
       >
         {payments.slice(0, visible).map(({ category, transaction }) => (
-          <tr key={`${category}-${transaction.description}`}>
+          <tr key={`${transaction.description}-${transaction.start_date}`}>
             <td className="truncate" title={transaction.description}>
-              {transaction.description}
+              {transaction.name}
             </td>
-            <td className="wide">{category || "Uncategorized"}</td>
+            <td className="wide">
+              <CategoryCell category={category}>{category}</CategoryCell>
+            </td>
             <td className="wide">{transaction.frequency || "-"}</td>
             <td className="number wide">{transaction.occurrences.length}</td>
             <td
@@ -131,7 +133,7 @@ const RecurringTransactions = ({
               <Button
                 variant="quiet"
                 size="small"
-                aria-label={`Details of ${transaction.description}`}
+                aria-label={`Details of ${transaction.name}`}
                 onClick={() => setShown(transaction)}
               >
                 Details
