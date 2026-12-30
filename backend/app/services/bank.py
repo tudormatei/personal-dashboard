@@ -1,7 +1,7 @@
 import asyncio
 from collections import defaultdict
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 import io
 from typing import List, Optional
 import pandas as pd
@@ -620,6 +620,20 @@ def spending_groups(filters: BankFilters) -> List[str]:
     return ["category", "subcategory"] if filters.category else ["category"]
 
 
+def get_outdated_accounts(filters: BankFilters) -> List[ImportCoverage]:
+    accounts = get_bank_coverage()
+    end_date = max(account.last_date for account in accounts)
+    if filters.end_date:
+        end_date = min(end_date, date.fromisoformat(filters.end_date))
+
+    return [
+        account
+        for account in accounts
+        if account.source == (filters.bank or account.source)
+        and end_date - account.last_date > timedelta(days=OUTDATED_AFTER_DAYS)
+    ]
+
+
 def compute_cash_flow(
     df: pd.DataFrame,
     wallet: pd.DataFrame,
@@ -684,6 +698,7 @@ def get_full_summary(
             total_spent=round(total_spent, 2),
             net_savings=round(total_income - total_spent, 2),
             balance=chart_data[-1].balance,
+            outdated=get_outdated_accounts(filters),
         ),
         chart_data=chart_data,
     )

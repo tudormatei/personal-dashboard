@@ -1,14 +1,15 @@
 import { type ReactNode } from "react";
 import { formatNumber } from "../../utils/utils";
-import { CardContainer, CardTitle, CardValue } from "./Card.styled";
+import { CardContainer, CardNote, CardTitle, CardValue } from "./Card.styled";
 
 type CardProps = {
   title?: string;
   value?: string | number | ReactNode;
+  note?: string;
   children?: ReactNode;
 }
 
-export const Card = ({ title, value, children }: CardProps) => {
+export const Card = ({ title, value, note, children }: CardProps) => {
   return (
     <CardContainer>
       {title && <CardTitle>{title}</CardTitle>}
@@ -17,6 +18,7 @@ export const Card = ({ title, value, children }: CardProps) => {
           {typeof value === "number" ? formatNumber(value) : value}
         </CardValue>
       )}
+      {note && <CardNote>{note}</CardNote>}
       {children}
     </CardContainer>
   );

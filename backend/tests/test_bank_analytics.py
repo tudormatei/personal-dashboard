@@ -96,6 +96,20 @@ class SummaryTest(BankAnalyticsTest):
         chart = get_full_summary(aggregate_days=30).chart_data
         self.assertEqual([p.balance for p in chart], [990, 990, 1480])
 
+    def test_names_accounts_without_recent_transactions(self):
+        self.add(("2026-01-01", "Lidl", -10))
+        self.add(("2026-02-05", "Lidl", -10), bank="ING_EUR")
+        self.add(("2026-03-01", "Lidl", -10), bank="REV_RON")
+
+        def outdated(**filters):
+            summary = get_full_summary(BankFilters(**filters)).summary
+            return [account.source for account in summary.outdated]
+
+        self.assertEqual(outdated(), ["REV_EUR"])
+        self.assertEqual(outdated(start_date="2026-03-01"), ["REV_EUR"])
+        self.assertEqual(outdated(end_date="2026-02-05"), [])
+        self.assertEqual(outdated(bank="ING_EUR"), [])
+
     def test_filters_change_the_totals_but_not_the_balance(self):
         self.add(("2026-05-01", "Lidl", -10), ("2026-05-02", "Unknown shop", -5))
         self.add(("2026-05-03", "Lidl", -20), bank="ING_EUR", balance=300)

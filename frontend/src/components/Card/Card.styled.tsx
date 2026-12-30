@@ -39,3 +39,8 @@ export const CardValue = styled.div`
     font-size: ${typography.fontSize.base};
   }
 `;
+
+export const CardNote = styled.div`
+  font-size: ${typography.fontSize.xs};
+  color: ${colors.textMuted};
+`;

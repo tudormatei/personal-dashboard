@@ -3,6 +3,8 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field
 from typing import Optional, List
 
+from .coverage import ImportCoverage
+
 
 @dataclass(frozen=True)
 class BankFilters:
@@ -74,6 +76,7 @@ class SummaryTotals(BaseModel):
     total_spent: float
     net_savings: float
     balance: Optional[float] = None
+    outdated: List[ImportCoverage] = []
 
 
 class SummaryResponse(BaseModel):

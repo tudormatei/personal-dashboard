@@ -1331,6 +1331,11 @@ export interface components {
             net_savings: number;
             /** Balance */
             balance?: number | null;
+            /**
+             * Outdated
+             * @default []
+             */
+            outdated: components["schemas"]["ImportCoverage"][];
         };
         /** TimeWeightedReturn */
         TimeWeightedReturn: {

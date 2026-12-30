@@ -84,6 +84,12 @@ const Summary = ({ query }: { query: WalletQuery }) => {
             />
             <Card
               title={balanceName}
+              note={data.summary.outdated
+                .map(
+                  ({ source, last_date }) =>
+                    `${formatBank(source)} as of ${formatDate(last_date)}`,
+                )
+                .join(", ")}
               value={
                 data.summary.balance == null
                   ? "-"
