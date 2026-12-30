@@ -1,7 +1,15 @@
 import styled from "@emotion/styled";
-import { breakpoints, controls, spacing } from "../../constants/styling";
+import { breakpoints, controls, spacing, transitions } from "../../constants/styling";
 
 const tablet = "@media (min-width: 769px) and (max-width: 1200px)";
+
+const busy = `
+  transition: ${transitions.base};
+
+  &[aria-busy="true"] {
+    opacity: 0.5;
+  }
+`;
 
 export const DashboardGrid = styled.div`
   display: grid;
@@ -53,6 +61,7 @@ export const Section = styled.section`
   flex-direction: column;
   gap: ${spacing.md};
   min-width: 0;
+  ${busy}
 `;
 
 export const SplitGrid = styled.div<{ columns?: string }>`
@@ -60,6 +69,7 @@ export const SplitGrid = styled.div<{ columns?: string }>`
   grid-template-columns: ${({ columns = "3fr 2fr" }) =>
     columns.replace(/(\d+fr)/g, "minmax(0, $1)")};
   gap: ${spacing.lg};
+  ${busy}
 
   ${breakpoints.laptop} {
     grid-template-columns: minmax(0, 1fr);
