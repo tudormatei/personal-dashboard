@@ -4,6 +4,10 @@ NUMBER_REVOLUT_COLUMNS = 10
 NUMBER_INGRO_COLUMNS = 5
 NUMBER_INGNL_COLUMNS = 11
 
+INGRO_HEADER = ["Data", "Detalii tranzactie", "Debit", "Credit", "Balanta"]
+INGRO_DETAILS = r"(.+?)(Data(?: finalizarii[^:]*)?:.*)"
+INGRO_PAYEE = r"(?:Tranzactie la|Ordonator|Beneficiar):\s*([^\n]+)"
+
 STORED_CURRENCY = "EUR"
 
 UNCATEGORIZED = "Other"

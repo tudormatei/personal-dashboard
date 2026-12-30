@@ -1,8 +1,12 @@
+import io
 import unittest
+from datetime import datetime
 from unittest.mock import AsyncMock, patch
 
 import pandas as pd
+from openpyxl import Workbook
 
+from app.constants.bank import INGRO_HEADER
 from app.repositories.bank import get_bank_records
 from app.repositories.categories import replace_ignored_phrases
 from app.services.bank import (
@@ -324,3 +328,73 @@ class IngRomaniaImportTest(DatabaseTestCase):
     def test_refuses_a_statement_without_transactions(self):
         with self.assertRaisesRegex(UnsupportedStatementError, "no transactions"):
             self.import_rows([[None, "text", None, None, None]])
+
+    def import_workbook(self, *rows, intro=4):
+        workbook = Workbook()
+        for row in [["Titular cont"]] * intro + [INGRO_HEADER, *rows, ["Signature"]]:
+            workbook.active.append(row)
+        content = io.BytesIO()
+        workbook.save(content)
+
+        return process_bank_files(
+            [{"filename": "statement.xlsx", "contents": content.getvalue()}]
+        )
+
+    @ron_rates({"2026-05-01": 0.2})
+    def test_reads_excel_with_any_number_of_lines_above_the_table(self):
+        for intro in (3, 4):
+            with self.subTest(intro):
+                self.import_workbook(
+                    [datetime(2026, 5, 3 + intro), "Shop", 50.0, None, 500.0],
+                    intro=intro,
+                )
+        self.assertEqual(stored("amount", "balance"), [(-10, 100), (-10, 100)])
+
+    @ron_rates({"2026-05-01": 0.2})
+    def test_shows_who_was_paid_first(self):
+        replace_ignored_phrases(["Constituire depozit"])
+        settled = "Data finalizarii (decontarii): 02-05-2026"
+        day = datetime(2026, 5, 2)
+        result = self.import_workbook(
+            [day, f"Constituire depozit{settled}\nIn contul:X", 100.0, None, 850.0],
+            [
+                day,
+                "IncasareData: 02-05-2026\nOrdonator:Firm SRL\nDetalii:Sal\n:ary",
+                None,
+                1000.0,
+                950.0,
+            ],
+            [
+                day,
+                f"Cumparare POS{settled}\nNumar card:1\nTranzactie la:Shop 12  RO",
+                50.0,
+                None,
+                -50.0,
+            ],
+        )
+        self.assertEqual(result, {"imported": 2, "ignored": 1, "duplicates": 0})
+        self.assertEqual(
+            stored("type", "description"),
+            [
+                (
+                    "Cumparare POS",
+                    f"Shop 12 RO | Cumparare POS {settled} "
+                    "Numar card:1 Tranzactie la:Shop 12 RO",
+                ),
+                (
+                    "Incasare",
+                    "Firm SRL | Incasare Data: 02-05-2026 "
+                    "Ordonator:Firm SRL Detalii:Salary",
+                ),
+            ],
+        )
+
+    def test_explains_which_files_to_use_instead(self):
+        printed = (
+            "Titular cont: A,,,,,,,\n"
+            "Data,,,Detalii tranzactie,Debit,,Credit,Balanta\n"
+        )
+        with self.assertRaisesRegex(UnsupportedStatementError, "as Excel instead"):
+            upload(printed)
+        with self.assertRaisesRegex(UnsupportedStatementError, "Could not read"):
+            upload("not a workbook", filename="statement.xlsx")

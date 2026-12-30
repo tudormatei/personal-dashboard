@@ -7,6 +7,7 @@ import pandas as pd
 import csv
 import os
 import re
+import zipfile
 from rapidfuzz import fuzz
 import numpy as np
 import xlrd
@@ -38,6 +39,9 @@ from ..repositories.categories import fetch_ignored_phrases
 from ..constants.health import AVERAGE_DAYS_PER_MONTH
 from ..constants.bank import (
     DEFAULT_SUMMARY_AGGREGATION_DAYS,
+    INGRO_DETAILS,
+    INGRO_HEADER,
+    INGRO_PAYEE,
     MAX_PAYMENT_DRIFT_DAYS,
     MIN_RECURRING_PAYMENTS,
     NUMBER_INGNL_COLUMNS,
@@ -65,7 +69,7 @@ def process_bank_files(files: List[dict]):
 
         try:
             df = read_bank_file(filename, f["contents"])
-        except (ValueError, xlrd.XLRDError) as e:
+        except (ValueError, xlrd.XLRDError, zipfile.BadZipFile) as e:
             raise UnsupportedStatementError(f"Could not read '{filename}': {e}")
 
         if df.empty:
@@ -73,9 +77,7 @@ def process_bank_files(files: List[dict]):
 
         accounts = split_by_account(df)
         if not accounts:
-            raise UnsupportedStatementError(
-                f"'{filename}' is not a supported bank statement"
-            )
+            raise UnsupportedStatementError(describe_unsupported(filename, df))
 
         try:
             statements.extend(clean_bank_statements(accounts))
@@ -97,6 +99,18 @@ def process_bank_files(files: List[dict]):
         "ignored": sum(map(len, statements)) - kept_rows,
         "duplicates": kept_rows - inserted_rows,
     }
+
+
+def describe_unsupported(filename: str, df: pd.DataFrame) -> str:
+    if df.isin(INGRO_HEADER).any(axis=None):
+        return (
+            f"'{filename}' is a printed ING statement, "
+            "export the transactions as Excel instead"
+        )
+    if filename.lower().endswith(".xlsx"):
+        return f"'{filename}' is not an ING statement or an XTB report in English"
+
+    return f"'{filename}' is not a supported bank statement"
 
 
 def transaction_key(date, description, amount, balance) -> tuple:
@@ -232,8 +246,8 @@ def is_newest_first(df: pd.DataFrame) -> bool:
 def read_bank_file(filename: str, content: bytes) -> pd.DataFrame:
     ext = os.path.splitext(filename)[1].lower()
 
-    if ext == ".xls":
-        return pd.read_excel(io.BytesIO(content), engine="xlrd", header=3)
+    if ext in {".xls", ".xlsx"}:
+        return read_excel_statement(content)
 
     try:
         return pd.read_csv(io.BytesIO(content), sep=None, engine="python")
@@ -245,6 +259,30 @@ def read_bank_file(filename: str, content: bytes) -> pd.DataFrame:
         except Exception:
             sep = ";"
         return pd.read_csv(io.BytesIO(content), sep=sep, engine="python")
+
+
+def read_excel_statement(content: bytes) -> pd.DataFrame:
+    sheet = pd.read_excel(io.BytesIO(content), header=None)
+    header_rows = sheet.index[sheet.isin(["Debit"]).any(axis=1)]
+    if header_rows.empty:
+        return sheet
+
+    header = header_rows[0]
+    table = sheet.iloc[header + 1 :].reset_index(drop=True)
+    return table.set_axis(list(sheet.iloc[header]), axis=1)
+
+
+def split_ing_details(details: str) -> tuple[str, str]:
+    text = details.replace("\n:", "")
+    parts = re.fullmatch(INGRO_DETAILS, text, re.DOTALL)
+    if not parts:
+        return "", " ".join(text.split())
+
+    kind, rest = parts.groups()
+    payee = re.search(INGRO_PAYEE, rest)
+    description = f"{payee[1]} | {kind} {rest}" if payee else f"{kind} | {rest}"
+
+    return kind.strip(), " ".join(description.split())
 
 
 def recalculate_unified_balances():
@@ -339,7 +377,9 @@ def clean_bank_statements(statements):
             df = df[df["Date"].notna() & has_amount].copy()
             if df.empty:
                 raise ValueError("it has no transactions")
-            df["Type"] = ""
+            df[["Type", "Description"]] = [
+                split_ing_details(str(details)) for details in df["Description"]
+            ]
 
             df["Amount"] = df.apply(
                 lambda row: (
