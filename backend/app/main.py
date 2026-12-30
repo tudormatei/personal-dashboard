@@ -10,6 +10,7 @@ from .repositories.categories import init_category_tables
 from .repositories.mastery import init_mastery_tables
 from .repositories.salary import init_salary_tables
 from .repositories.xtb import init_xtb_table
+from .services.bank import recalculate_unified_balances
 from .api.router import api_router
 
 
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
     init_mastery_tables()
     init_salary_tables()
     init_xtb_table()
+    recalculate_unified_balances()
     yield
 
 

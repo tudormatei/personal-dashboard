@@ -305,13 +305,8 @@ def split_ing_details(details: str) -> tuple[str, str]:
 def recalculate_unified_balances():
     records, _ = get_bank_records(page=None, page_size=None)
     latest_balance = {}
-
-    for record in records:
-        bank = record["source_bank"]
-        if bank not in latest_balance and record["balance"] is not None:
-            latest_balance[bank] = record["balance"] - (record["amount"] or 0)
-
     updates = []
+
     for record in records:
         if record["balance"] is not None:
             latest_balance[record["source_bank"]] = record["balance"]

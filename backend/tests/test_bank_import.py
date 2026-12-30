@@ -302,7 +302,7 @@ class IngImportTest(DatabaseTestCase):
             + revolut("2026-05-01 10:00:00", "Shop", -5, 45)
             + revolut("2026-05-03 10:00:00", "Shop", -5, 40),
         )
-        self.assertEqual(stored("unified_balance"), [(145,), (135,), (130,)])
+        self.assertEqual(stored("unified_balance"), [(45,), (135,), (130,)])
         self.assertEqual(
             [(c.source, c.records, str(c.last_date)) for c in get_bank_coverage()],
             [("ING_EUR", 1, "2026-05-02"), ("REV_EUR", 2, "2026-05-03")],

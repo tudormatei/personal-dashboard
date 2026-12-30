@@ -78,6 +78,12 @@ class SummaryTest(BankAnalyticsTest):
         self.assertEqual([p.inflow for p in chart], [500, 0, 0])
         self.assertEqual([p.outflow for p in chart], [80, 0, -30])
 
+    def test_an_account_counts_from_its_first_transaction(self):
+        self.add(("2026-01-01", "Lidl", -10))
+        self.add(("2026-03-01", "Lidl", -10), bank="ING_EUR", balance=500)
+        chart = get_full_summary(aggregate_days=30).chart_data
+        self.assertEqual([p.balance for p in chart], [990, 990, 1480])
+
     def test_filters_change_the_totals_but_not_the_balance(self):
         self.add(("2026-05-01", "Lidl", -10), ("2026-05-02", "Unknown shop", -5))
         self.add(("2026-05-03", "Lidl", -20), bank="ING_EUR", balance=300)
