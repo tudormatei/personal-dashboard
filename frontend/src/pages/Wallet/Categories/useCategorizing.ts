@@ -38,6 +38,7 @@ export const useCategorizing = ({
 
   const latest = useRef(categories);
   const queue = useRef(Promise.resolve());
+  const pending = useRef(0);
   const latestLoad = useRef(0);
   const open = useRef(true);
 
@@ -69,7 +70,10 @@ export const useCategorizing = ({
   const applyChange = (data: CategoriesData) => {
     latest.current = data.categories;
     onChange(data);
-    if (open.current) void loadGroups();
+  };
+
+  const refresh = () => {
+    if (open.current && pending.current === 0) void loadGroups();
   };
 
   const reportError = (text: string) =>
@@ -81,7 +85,12 @@ export const useCategorizing = ({
   };
 
   const enqueue = (request: () => Promise<void>) => {
-    queue.current = queue.current.then(request);
+    pending.current += 1;
+    latestLoad.current += 1;
+    queue.current = queue.current.then(request).then(() => {
+      pending.current -= 1;
+      refresh();
+    });
   };
 
   const save = (group: Group, saved: CategoryWord) => {
@@ -116,6 +125,7 @@ export const useCategorizing = ({
       previousOwner: findOwner(latest.current, saved.word),
     });
     applyChange(data);
+    refresh();
   };
 
   const removeWord = async (step: Step, word: string) => {
