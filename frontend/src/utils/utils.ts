@@ -103,10 +103,12 @@ export const getMediaQuery = (media: string) => {
 };
 
 const bankNames: Record<string, string> = {
-  ing_ron: "ING RON",
-  ing_eur: "ING EUR",
-  rev_ron: "Revolut RON",
-  rev_eur: "Revolut EUR",
+  ING_RON: "ING RON",
+  ING_EUR: "ING EUR",
+  REV_RON: "Revolut RON",
+  REV_EUR: "Revolut EUR",
+  REV_RON_DEPOSIT: "Revolut RON Savings",
+  REV_EUR_DEPOSIT: "Revolut EUR Savings",
 };
 
 export const formatBank = (bank: string | undefined | null): string =>
