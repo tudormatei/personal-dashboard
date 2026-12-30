@@ -79,7 +79,7 @@ Drop files on the **Upload** page. It also shows which dates you have already im
 | Source | File | Importing again |
 | --- | --- | --- |
 | Apple Health | `export.zip` or `export.xml` | Replaces all earlier health data |
-| ING | `.csv` or `.xls` statement, RON or EUR | Adds new transactions and skips duplicates |
+| ING | `.xls` or `.xlsx` for RON, `.csv` for EUR | Adds new transactions and skips duplicates |
 | Revolut | `.csv` statement, RON or EUR | Adds new transactions and skips duplicates |
 | XTB | `.zip` or `.xlsx` account report, in English | Adds new operations and skips duplicates |
 

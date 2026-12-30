@@ -37,10 +37,9 @@ const send = (
 
 const ZIP_DIRECTORY_BYTES = 65536;
 
-const isXtbReport = async (file: File, extension: string) =>
-  extension === "xlsx" ||
-  (extension === "zip" &&
-    (await file.slice(-ZIP_DIRECTORY_BYTES).text()).includes(".xlsx"));
+const isXtbArchive = async (file: File, extension: string) =>
+  extension === "zip" &&
+  (await file.slice(-ZIP_DIRECTORY_BYTES).text()).includes(".xlsx");
 
 const describeResult = ({
   imported,
@@ -63,7 +62,7 @@ export const uploadFile = async (
   if (!["zip", "xml", "csv", "xls", "xlsx"].includes(extension))
     throw new Error("Not supported, use .zip, .xml, .csv, .xls or .xlsx");
 
-  const isXtb = await isXtbReport(file, extension);
+  const isXtb = await isXtbArchive(file, extension);
   const isHealth = !isXtb && ["zip", "xml"].includes(extension);
 
   onProgress("Uploading 0%", 0);
@@ -71,7 +70,9 @@ export const uploadFile = async (
     ? ["/api/investments/xtb", "file"]
     : isHealth
       ? ["/api/health/", "file"]
-      : ["/api/bank/", "files"];
+      : extension === "xlsx"
+        ? ["/api/uploads/excel", "file"]
+        : ["/api/bank/", "files"];
   const { status, response } = await send(url, field, file, onProgress);
 
   if (status === 201)

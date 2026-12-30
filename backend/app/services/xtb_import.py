@@ -9,12 +9,21 @@ from ..constants.investments import (
     XTB_CASH_COLUMNS,
     XTB_CASH_SHEET,
     XTB_POSITIONS_SHEET,
+    XTB_SHEETS,
     XTB_TRADE_COMMENT,
     XTB_TRADE_TYPE,
 )
 from ..models.xtb import XtbOperation
 from ..repositories.xtb import get_xtb_operations, insert_xtb_operations
 from .xtb import InvalidXtbExportError, compute_open_lots
+
+
+def is_xtb_workbook(file: BinaryIO) -> bool:
+    try:
+        with pd.ExcelFile(file, engine="openpyxl") as workbook:
+            return XTB_SHEETS <= set(workbook.sheet_names)
+    except (zipfile.BadZipFile, KeyError, ValueError):
+        return False
 
 
 def process_xtb_file(file: BinaryIO) -> Dict[str, int]:
@@ -63,7 +72,7 @@ def read_xtb_export(file: BinaryIO) -> List[XtbOperation]:
 
 def read_xtb_workbook(workbook: BinaryIO) -> List[XtbOperation]:
     sheets = pd.read_excel(workbook, sheet_name=None, header=None, engine="openpyxl")
-    if not {XTB_CASH_SHEET, XTB_POSITIONS_SHEET} <= sheets.keys():
+    if not XTB_SHEETS <= sheets.keys():
         raise InvalidXtbExportError("The file is not an XTB account report in English")
 
     cash_sheet = sheets[XTB_CASH_SHEET]

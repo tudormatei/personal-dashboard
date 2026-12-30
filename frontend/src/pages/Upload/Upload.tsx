@@ -166,7 +166,7 @@ const Upload = () => {
             <span>Drop your files here</span>
             <ChooseButton variant="primary">Choose Files</ChooseButton>
             <HelperText>Apple Health export: .zip or .xml</HelperText>
-            <HelperText>ING and Revolut statements: .csv or .xls</HelperText>
+            <HelperText>ING and Revolut statements: .csv, .xls or .xlsx</HelperText>
             <HelperText>XTB report: .zip or .xlsx</HelperText>
           </DropArea>
 

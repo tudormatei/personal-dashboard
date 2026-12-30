@@ -21,7 +21,7 @@ from app.services.xtb import (
     get_xtb_coverage,
     request_xtb_period,
 )
-from app.services.xtb_import import process_xtb_file
+from app.services.xtb_import import is_xtb_workbook, process_xtb_file
 
 from .support import DatabaseTestCase
 
@@ -147,6 +147,11 @@ class XtbImportTest(DatabaseTestCase):
             with self.subTest(name), self.assertRaises(InvalidXtbExportError):
                 process_xtb_file(file)
         self.assertEqual(get_xtb_operations(), [])
+
+    def test_tells_reports_from_other_workbooks(self):
+        self.assertTrue(is_xtb_workbook(report()))
+        self.assertFalse(is_xtb_workbook(report(cash_sheet="transactions")))
+        self.assertFalse(is_xtb_workbook(io.BytesIO(b"not a workbook")))
 
     def test_refuses_a_sale_without_its_purchase(self):
         with self.assertRaisesRegex(InvalidXtbExportError, "full period"):

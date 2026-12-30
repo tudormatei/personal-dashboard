@@ -33,6 +33,7 @@ OVERVIEW_CURRENCY = "EUR"
 # XTB
 XTB_CASH_SHEET = "Cash Operations"
 XTB_POSITIONS_SHEET = "Open Positions"
+XTB_SHEETS = {XTB_CASH_SHEET, XTB_POSITIONS_SHEET}
 XTB_CASH_COLUMNS = {
     "Type",
     "Instrument",
