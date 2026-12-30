@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { FiChevronDown } from "react-icons/fi";
 
-import { ItemText, ItemValue, List } from "./PhoneList.styled";
+import { ItemDetails, ItemText, ItemValue, List } from "./PhoneList.styled";
 
 type PhoneListItem = {
   key: string | number;
@@ -34,12 +34,12 @@ const PhoneList = ({ items, empty, scrollable = false }: PhoneListProps) => (
           </ItemValue>
           <FiChevronDown aria-hidden />
         </summary>
-        <dl>
+        <ItemDetails>
           {details.map(([label, detail]) => [
             <dt key={`${label}-label`}>{label}</dt>,
             <dd key={label}>{detail}</dd>,
           ])}
-        </dl>
+        </ItemDetails>
       </details>
     ))}
   </List>
