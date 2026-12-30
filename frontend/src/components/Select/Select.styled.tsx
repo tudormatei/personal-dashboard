@@ -66,19 +66,12 @@ export const Arrow = styled.span<{ open: boolean }>`
 `;
 
 export const OptionsList = styled.div`
-  position: absolute;
-  top: calc(100% + ${spacing.xs});
-  width: 100%;
+  position: fixed;
   border-radius: ${radii.md};
   background: ${colors.surfaceAlt};
   box-shadow: ${shadows.soft};
-  max-height: 200px;
   overflow-y: auto;
   z-index: 100;
-
-  dialog & {
-    max-height: 144px;
-  }
 
   &::-webkit-scrollbar {
     width: 8px;

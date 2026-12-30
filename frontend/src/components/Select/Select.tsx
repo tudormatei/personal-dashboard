@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FC,
@@ -13,6 +14,26 @@ import {
   OptionsList,
   Selected,
 } from "./Select.styled";
+
+const LIST_GAP = 4;
+const LIST_MAX_HEIGHT = 200;
+
+const placeList = (field: HTMLElement, list: HTMLElement) => {
+  const { top, bottom, left, width } = field.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - bottom - 2 * LIST_GAP;
+  const spaceAbove = top - 2 * LIST_GAP;
+  const height = Math.min(list.scrollHeight, LIST_MAX_HEIGHT);
+  const opensUp = spaceBelow < height && spaceAbove > spaceBelow;
+  const space = opensUp ? spaceAbove : spaceBelow;
+
+  Object.assign(list.style, {
+    left: `${left}px`,
+    width: `${width}px`,
+    top: opensUp ? "auto" : `${bottom + LIST_GAP}px`,
+    bottom: opensUp ? `${window.innerHeight - top + LIST_GAP}px` : "auto",
+    maxHeight: `${Math.min(LIST_MAX_HEIGHT, space)}px`,
+  });
+};
 
 type Option = { label: string; value: string | null };
 
@@ -34,6 +55,7 @@ const CustomSelect: FC<CustomSelectProps> = ({
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const highlightedRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 
@@ -45,6 +67,19 @@ const CustomSelect: FC<CustomSelectProps> = ({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+
+    let frame = 0;
+    const followField = () => {
+      if (ref.current && listRef.current)
+        placeList(ref.current, listRef.current);
+      frame = requestAnimationFrame(followField);
+    };
+    followField();
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   useEffect(() => {
     if (open) highlightedRef.current?.scrollIntoView({ block: "nearest" });
@@ -112,7 +147,12 @@ const CustomSelect: FC<CustomSelectProps> = ({
         <span>{selectedLabel}</span> <Arrow open={open} />
       </Selected>
       {open && (
-        <OptionsList id={listId} role="listbox" aria-label={label}>
+        <OptionsList
+          ref={listRef}
+          id={listId}
+          role="listbox"
+          aria-label={label}
+        >
           {options.map((option, index) => (
             <OptionItem
               key={option.value}
