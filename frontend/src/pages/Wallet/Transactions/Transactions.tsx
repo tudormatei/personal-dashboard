@@ -184,6 +184,7 @@ const Transactions = ({ range, onCategoryChange }: TransactionsProps) => {
       {changing && (
         <CategoryDialog
           description={changing.description}
+          suggestedWord={changing.suggested_word}
           category={changing.category ?? ""}
           subcategory={changing.subcategory ?? ""}
           categories={categories}

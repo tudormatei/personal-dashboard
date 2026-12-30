@@ -15,8 +15,10 @@ from app.services.categories import (
     create_category,
     edit_category,
     get_categories,
+    get_uncategorized,
     remove_category,
     save_ignored_phrases,
+    suggest_word,
 )
 
 from .support import DatabaseTestCase
@@ -42,6 +44,20 @@ def listed():
         (c.category, c.subcategory): (c.words, c.transactions)
         for c in get_categories().categories
     }
+
+
+def add_transactions(*descriptions):
+    insert_bank_records(
+        pd.DataFrame(
+            {
+                "Date": f"2026-05-0{day} 00:00:00",
+                "Description": description,
+                "Amount": -1,
+                "SourceBank": "ING_EUR",
+            }
+            for day, description in enumerate(descriptions, 1)
+        )
+    )
 
 
 class CategoriesTest(DatabaseTestCase):
@@ -92,22 +108,50 @@ class CategoriesTest(DatabaseTestCase):
 
     def test_counts_transactions(self):
         create_category(request("Food", "Supermarkets", "lidl"))
-        insert_bank_records(
-            pd.DataFrame(
-                {
-                    "Date": f"2026-05-0{day} 00:00:00",
-                    "Description": description,
-                    "Amount": -1,
-                    "SourceBank": "ING_EUR",
-                }
-                for day, description in enumerate(["Lidl", "Lidl", "Shop"], 1)
-            )
-        )
+        add_transactions("Lidl", "Lidl", "Shop")
         self.assertEqual(listed(), {("Food", "Supermarkets"): (["lidl"], 2)})
         self.assertEqual(get_categories().uncategorized, 1)
         for word, matches in {"lidl": 2, "sho": 1, '"sho"': 0}.items():
             with self.subTest(word=word):
                 self.assertEqual(count_word_matches(word).transactions, matches)
+
+    def test_counts_matches_that_already_have_a_category(self):
+        create_category(request("Food", "Supermarkets", "lidl"))
+        add_transactions("Lidl City", "Shop City", "Shop")
+        matches = count_word_matches("city")
+        self.assertEqual((matches.transactions, matches.categorized), (2, 1))
+
+    def test_suggests_the_shop_or_person(self):
+        card = "Cumparare POS Data: 02-05-2026"
+        cases = {
+            f"SHOP 0315 CITY 2 RO CITY | {card}": "SHOP",
+            f"PAY*fit RO CITY | {card}": "PAY*fit",
+            f"Musicly P12AB3 SE Stockholm | {card}": "Musicly",
+            f"RAIL - 12 RO CITY | {card}": "RAIL",
+            "ShopNL*ZG0K83 City": "ShopNL",
+            "Transfer to SAM DOE": "SAM DOE",
+            "Payment from Sam Doe": "Sam Doe",
+            "SAM DE BOER | Description: rent": "SAM DE BOER",
+            "1 minute": "1 minute",
+            None: "",
+        }
+        for description, word in cases.items():
+            with self.subTest(description=description):
+                self.assertEqual(suggest_word(description), word)
+
+    def test_groups_transactions_without_a_category(self):
+        self.assertEqual(get_uncategorized().groups, [])
+        create_category(request("Food", "Supermarkets", "lidl"))
+        add_transactions("Lidl", "Cafe", "SHOP 12", "Shop 34")
+        self.assertEqual(
+            [
+                (group.word, [t.description for t in group.transactions])
+                for group in get_uncategorized().groups
+            ],
+            [("Shop", ["Shop 34", "SHOP 12"]), ("Cafe", ["Cafe"])],
+        )
+        assign("shop", "Shopping", "Stores")
+        self.assertEqual([g.word for g in get_uncategorized().groups], ["Cafe"])
 
     def test_editing_renames_and_changes_only_the_edited_words(self):
         create_category(request("Food", "Supermarkets", "lidl", "spar"))

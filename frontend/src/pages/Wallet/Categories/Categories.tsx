@@ -23,9 +23,9 @@ import {
   type CategoryValues,
   type IgnoredData,
 } from "./api";
+import CategorizeTransactions from "./CategorizeTransactions";
 import EditCategory from "./EditCategory";
 import EditOwnTransfers from "./EditOwnTransfers";
-import OtherTransactions from "./OtherTransactions";
 
 const NEW_CATEGORY = 0;
 const OWN_TRANSFERS = -1;
@@ -149,15 +149,9 @@ const Categories = () => {
       )}
 
       {data && editingId === OTHER && (
-        <OtherTransactions
+        <CategorizeTransactions
           categories={data.categories}
-          onSaved={(saved, { word, category, subcategory }) => {
-            setData(saved);
-            setToast({
-              text: `${word} moved to ${category}, ${subcategory}`,
-              type: "success",
-            });
-          }}
+          onChange={setData}
           onClose={closeForm}
         />
       )}
@@ -166,12 +160,19 @@ const Categories = () => {
         <Section>
           <SectionHeader>
             <SubHeader>Categories</SubHeader>
-            <Button
-              variant="secondary"
-              onClick={() => setEditingId(NEW_CATEGORY)}
-            >
-              Add Category
-            </Button>
+            <Actions>
+              {data.uncategorized > 0 && (
+                <Button onClick={() => setEditingId(OTHER)}>
+                  Categorize Other ({formatNumber(data.uncategorized)})
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                onClick={() => setEditingId(NEW_CATEGORY)}
+              >
+                Add Category
+              </Button>
+            </Actions>
           </SectionHeader>
 
           <Table
@@ -192,10 +193,10 @@ const Categories = () => {
                       <Button
                         variant="quiet"
                         size="small"
-                        aria-label="Details of transactions without a category"
+                        aria-label="Edit transactions without a category"
                         onClick={() => setEditingId(OTHER)}
                       >
-                        Details
+                        Edit
                       </Button>
                     </td>
                   </tr>

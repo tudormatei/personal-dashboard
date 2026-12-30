@@ -54,7 +54,7 @@ from ..constants.bank import (
     STORED_CURRENCY,
     Bank,
 )
-from .categories import categorize_transactions
+from .categories import categorize_transactions, suggest_word
 from .prices import get_exchange_rates
 
 
@@ -550,6 +550,7 @@ def get_bank_transactions(
         end_idx = start_idx + page_size
         df = df.iloc[start_idx:end_idx]
 
+    df = df.assign(suggested_word=df["description"].map(suggest_word))
     total_pages = (total_count + page_size - 1) // page_size
 
     return {

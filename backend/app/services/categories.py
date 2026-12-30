@@ -5,7 +5,13 @@ from typing import List, Optional
 
 import pandas as pd
 
-from ..constants.bank import UNCATEGORIZED
+from ..constants.bank import (
+    COUNTRY_AND_CITY,
+    INGRO_CARD_PAYMENT,
+    REFERENCE_CODE,
+    TRANSFER_PREFIX,
+    UNCATEGORIZED,
+)
 from ..repositories.bank import get_bank_records
 from ..repositories.categories import (
     delete_category,
@@ -24,6 +30,9 @@ from ..schemas.categories import (
     CategoryRequest,
     CategoryWordRequest,
     IgnoredPhrases,
+    UncategorizedGroup,
+    UncategorizedResponse,
+    UncategorizedTransaction,
     WordMatches,
 )
 
@@ -158,8 +167,47 @@ def assign_word(payload: CategoryWordRequest) -> CategoriesResponse:
 def count_word_matches(word: str) -> WordMatches:
     records, _ = get_bank_records(page=None)
     pattern = re.compile(word_pattern(word), re.IGNORECASE)
+    matches = [r for r in records if pattern.search(r["description"] or "")]
+    if not matches:
+        return WordMatches(transactions=0, categorized=0)
+
+    categories = categorize_transactions(matches)["category"]
     return WordMatches(
-        transactions=sum(bool(pattern.search(r["description"] or "")) for r in records)
+        transactions=len(matches),
+        categorized=int((categories != UNCATEGORIZED).sum()),
+    )
+
+
+def suggest_word(description: Optional[str]) -> str:
+    description = description or ""
+    payee = re.sub(
+        TRANSFER_PREFIX, "", description.split(" | ")[0], flags=re.IGNORECASE
+    )
+    if INGRO_CARD_PAYMENT in description:
+        payee = re.sub(COUNTRY_AND_CITY, "", payee)
+
+    name = re.split(REFERENCE_CODE, payee, maxsplit=1)[0]
+    return name[:100].strip(" -")
+
+
+def get_uncategorized() -> UncategorizedResponse:
+    records, _ = get_bank_records(order="desc", page=None)
+    if not records:
+        return UncategorizedResponse(groups=[])
+
+    df = categorize_transactions(records)
+    groups = {}
+    for transaction in df[df["category"] == UNCATEGORIZED].to_dict(orient="records"):
+        word = suggest_word(transaction["description"])
+        group = groups.setdefault(
+            word.casefold(), UncategorizedGroup(word=word, transactions=[])
+        )
+        group.transactions.append(UncategorizedTransaction(**transaction))
+
+    return UncategorizedResponse(
+        groups=sorted(
+            groups.values(), key=lambda group: len(group.transactions), reverse=True
+        )
     )
 
 

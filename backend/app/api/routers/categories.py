@@ -8,6 +8,7 @@ from ...schemas.categories import (
     CategoryRequest,
     CategoryWordRequest,
     IgnoredPhrases,
+    UncategorizedResponse,
     Word,
     WordMatches,
 )
@@ -19,6 +20,7 @@ from ...services.categories import (
     edit_category,
     get_categories,
     get_ignored_phrases,
+    get_uncategorized,
     remove_category,
     save_ignored_phrases,
 )
@@ -63,6 +65,11 @@ def update_category(category_id: int, payload: CategoryRequest) -> CategoriesRes
 @router.delete("/categories/{category_id}")
 def delete_category(category_id: int) -> CategoriesResponse:
     return require_category(remove_category(category_id))
+
+
+@router.get("/uncategorized")
+def list_uncategorized() -> UncategorizedResponse:
+    return get_uncategorized()
 
 
 @router.get("/category-words")

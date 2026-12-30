@@ -399,6 +399,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/uncategorized": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Uncategorized */
+        get: operations["list_uncategorized_api_bank_uncategorized_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bank/category-words": {
         parameters: {
             query?: never;
@@ -1386,6 +1403,8 @@ export interface components {
             category?: string | null;
             /** Subcategory */
             subcategory?: string | null;
+            /** Suggested Word */
+            suggested_word: string;
         };
         /** TransactionMeta */
         TransactionMeta: {
@@ -1423,6 +1442,32 @@ export interface components {
             transactions: components["schemas"]["Transaction"][];
             pagination: components["schemas"]["TransactionPagination"];
             meta: components["schemas"]["TransactionMeta"];
+        };
+        /** UncategorizedGroup */
+        UncategorizedGroup: {
+            /** Word */
+            word: string;
+            /** Transactions */
+            transactions: components["schemas"]["UncategorizedTransaction"][];
+        };
+        /** UncategorizedResponse */
+        UncategorizedResponse: {
+            /** Groups */
+            groups: components["schemas"]["UncategorizedGroup"][];
+        };
+        /** UncategorizedTransaction */
+        UncategorizedTransaction: {
+            /** Id */
+            id: number;
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Description */
+            description: string;
+            /** Amount */
+            amount: number;
         };
         /** UpdateCategoryRequest */
         UpdateCategoryRequest: {
@@ -1531,6 +1576,8 @@ export interface components {
         WordMatches: {
             /** Transactions */
             transactions: number;
+            /** Categorized */
+            categorized: number;
         };
         /** WorkoutDaily */
         WorkoutDaily: {
@@ -2412,6 +2459,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_uncategorized_api_bank_uncategorized_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UncategorizedResponse"];
                 };
             };
         };

@@ -27,6 +27,7 @@ class Transaction(BaseModel):
     source_bank: Optional[str] = None
     category: Optional[str] = None
     subcategory: Optional[str] = None
+    suggested_word: str
 
 
 class TransactionPagination(BaseModel):

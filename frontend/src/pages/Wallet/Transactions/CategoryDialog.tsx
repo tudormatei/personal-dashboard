@@ -1,12 +1,11 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import Dialog from "../../../components/Dialog/Dialog";
 import EditForm from "../../../components/EditForm/EditForm";
 import { Field } from "../../../components/EditForm/EditForm.styled";
 import Input from "../../../components/Input/Input";
 import {
-  countMatches,
-  findInvalidWord,
+  findWordError,
   getCategoryNames,
   getSubcategoryNames,
   requestBank,
@@ -15,10 +14,12 @@ import {
   type CategoryWord,
 } from "../Categories/api";
 import NameSelect from "../Categories/NameSelect";
+import { useWordMatches } from "../Categories/useWordMatches";
 import { FullDescription } from "./Transactions.styled";
 
 type CategoryDialogProps = {
   description: string;
+  suggestedWord: string;
   category: string;
   subcategory: string;
   categories: Category[];
@@ -26,39 +27,20 @@ type CategoryDialogProps = {
   onClose: () => void;
 };
 
-const COUNT_DEBOUNCE_MS = 300;
-
-const getPayee = (description: string) =>
-  description.split(" | ")[0].trim().slice(0, 100);
-
 const CategoryDialog = ({
   description,
+  suggestedWord,
   categories,
   onSaved,
   onClose,
   ...current
 }: CategoryDialogProps) => {
-  const [word, setWord] = useState(getPayee(description));
+  const [word, setWord] = useState(suggestedWord);
   const [category, setCategory] = useState(
     current.subcategory ? current.category : "",
   );
   const [subcategory, setSubcategory] = useState(current.subcategory);
-  const [matches, setMatches] = useState<number | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const text = word.trim();
-
-    const timeout = setTimeout(async () => {
-      const result = findInvalidWord([text]) ? null : await countMatches(text);
-      if (active) setMatches(result?.data?.transactions ?? null);
-    }, COUNT_DEBOUNCE_MS);
-
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-    };
-  }, [word]);
+  const matches = useWordMatches(word, categories);
 
   const handleSave = async () => {
     const text = word.trim();
@@ -70,12 +52,8 @@ const CategoryDialog = ({
     if (!payload.category || !payload.subcategory)
       return "Choose a category and a subcategory";
 
-    const invalid = findInvalidWord([text]);
+    const invalid = findWordError(text, description);
     if (invalid) return invalid;
-    if (
-      !description.toLowerCase().includes(text.replaceAll('"', "").toLowerCase())
-    )
-      return `"${text}" is not in this transaction`;
 
     const result = await requestBank<CategoriesData>(
       "category-words",
@@ -98,8 +76,7 @@ const CategoryDialog = ({
         </Field>
         <Field className="full">
           Words in the Description
-          {matches !== null &&
-            ` (${matches} ${matches === 1 ? "transaction" : "transactions"})`}
+          {matches}
           <Input
             data-autofocus
             required

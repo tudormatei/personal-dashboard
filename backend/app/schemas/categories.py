@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, List
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -26,6 +27,23 @@ class CategoryWordRequest(BaseModel):
 
 class WordMatches(BaseModel):
     transactions: int
+    categorized: int
+
+
+class UncategorizedTransaction(BaseModel):
+    id: int
+    date: datetime
+    description: str
+    amount: float
+
+
+class UncategorizedGroup(BaseModel):
+    word: str
+    transactions: List[UncategorizedTransaction]
+
+
+class UncategorizedResponse(BaseModel):
+    groups: List[UncategorizedGroup]
 
 
 class Category(BaseModel):

@@ -13,6 +13,9 @@ STORED_CURRENCY = "EUR"
 
 UNCATEGORIZED = "Other"
 
+TRANSFER_PREFIX = r"^(?:transfer (?:to|from)|payment from)\s+"
+COUNTRY_AND_CITY = r"\s[A-Z]{2}(?=\s|$).*"
+REFERENCE_CODE = r"(?:\s+|\*)\S*\d"
 
 DEFAULT_SUMMARY_AGGREGATION_DAYS = 7
 

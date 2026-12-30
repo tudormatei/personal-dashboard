@@ -6,7 +6,8 @@ export type CategoryValues = components["schemas"]["CategoryRequest"];
 export type CategoryWord = components["schemas"]["CategoryWordRequest"];
 export type IgnoredData = components["schemas"]["IgnoredPhrases"];
 
-type WordMatches = components["schemas"]["WordMatches"];
+export type WordMatches = components["schemas"]["WordMatches"];
+export type UncategorizedData = components["schemas"]["UncategorizedResponse"];
 
 type Result<T> = { data: T; error: null } | { data: null; error: string };
 
@@ -51,6 +52,12 @@ export const getSubcategoryNames = (categories: Category[], name: string) =>
   categories
     .filter(({ category }) => category === name)
     .map(({ subcategory }) => subcategory);
+
+export const findWordError = (word: string, description: string) =>
+  findInvalidWord([word]) ??
+  (description.toLowerCase().includes(word.replaceAll('"', "").toLowerCase())
+    ? null
+    : `"${word}" is not in this transaction`);
 
 export const cleanWords = (words: string[]) =>
   words.map((word) => word.trim()).filter(Boolean);
