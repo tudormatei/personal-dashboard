@@ -136,7 +136,11 @@ const Categories = () => {
           categories={data.categories}
           onSave={(values) => saveCategory(values, edited?.id)}
           onClose={closeForm}
-          onDelete={edited && (() => deleteCategory(edited))}
+          onDelete={
+            edited && !edited.automatic
+              ? () => deleteCategory(edited)
+              : undefined
+          }
         />
       )}
 

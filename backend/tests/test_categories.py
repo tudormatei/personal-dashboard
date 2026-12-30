@@ -34,8 +34,8 @@ def assign(word, category, subcategory):
     )
 
 
-def category_of(description):
-    row = categorize_transactions([{"description": description}]).iloc[0]
+def category_of(description, kind="Card Payment"):
+    row = categorize_transactions([{"description": description, "type": kind}]).iloc[0]
     return row["category"], row["subcategory"]
 
 
@@ -43,6 +43,7 @@ def listed():
     return {
         (c.category, c.subcategory): (c.words, c.transactions)
         for c in get_categories().categories
+        if not c.automatic
     }
 
 
@@ -70,7 +71,7 @@ class CategoriesTest(DatabaseTestCase):
     def test_everything_is_other_without_categories(self):
         self.assertEqual(category_of("Lidl"), ("Other", ""))
         self.assertEqual(category_of(None), ("Other", ""))
-        self.assertEqual(get_categories().categories, [])
+        self.assertEqual(listed(), {})
 
     def test_words_match_from_the_start_of_a_word(self):
         create_category(request("Food", "Supermarkets", "lidl", '"ov"', "a.b (c"))
@@ -168,10 +169,27 @@ class CategoriesTest(DatabaseTestCase):
             {"Rail": 3, "Railway": 1},
         )
 
-    def test_lists_shops_before_transfers(self):
+    def test_transfers_have_their_own_category_unless_a_word_matches(self):
+        create_category(request("Income", "Salary", "office"))
+        for kind in ("Transfer", "Transfer Home'Bank", "Incasare"):
+            with self.subTest(kind=kind):
+                self.assertEqual(category_of("Sam", kind), ("Transfers", "People"))
+                self.assertEqual(category_of("Office", kind), ("Income", "Salary"))
+
         add_transactions("Transfer to Sam", "Transfer from Sam", kind="Transfer")
         add_transactions("Cafe", start=3)
-        self.assertEqual([g.word for g in get_uncategorized().groups], ["Cafe", "Sam"])
+        self.assertEqual([g.word for g in get_uncategorized().groups], ["Cafe"])
+        people = next(c for c in get_categories().categories if c.automatic)
+        self.assertEqual((people.subcategory, people.transactions), ("People", 2))
+
+    def test_the_transfers_category_only_takes_words(self):
+        people = self.find("People")
+        edit_category(people, request("Transfers", "People", "tikkie"))
+        self.assertEqual(category_of("Tikkie"), ("Transfers", "People"))
+        with self.assertRaises(CategoryError):
+            edit_category(people, request("Transfers", "Friends", "tikkie"))
+        with self.assertRaises(CategoryError):
+            remove_category(people)
 
     def test_editing_renames_and_changes_only_the_edited_words(self):
         create_category(request("Food", "Supermarkets", "lidl", "spar"))
@@ -207,7 +225,8 @@ class CategoriesTest(DatabaseTestCase):
     def test_deleting_frees_the_words(self):
         create_category(request("Food", "Supermarkets", "lidl"))
         category_id = self.find("Supermarkets")
-        self.assertEqual(remove_category(category_id).categories, [])
+        remove_category(category_id)
+        self.assertEqual(listed(), {})
         self.assertEqual(category_of("Lidl"), ("Other", ""))
         self.assertIsNone(remove_category(category_id))
         self.assertIsNone(edit_category(category_id, request("Food", "Cafe")))

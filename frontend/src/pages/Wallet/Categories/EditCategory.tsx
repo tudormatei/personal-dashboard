@@ -72,6 +72,7 @@ const EditCategory = ({
           label="Category"
           value={category}
           options={getCategoryNames(categories)}
+          disabled={initial?.automatic}
           onChange={setCategory}
         />
 
@@ -79,6 +80,7 @@ const EditCategory = ({
           Subcategory
           <Input
             required
+            disabled={initial?.automatic}
             pattern=".*\S.*"
             maxLength={40}
             value={subcategory}

@@ -12,6 +12,7 @@ from ..constants.bank import (
     TRAILING_MONTH,
     TRANSFER_PREFIX,
     TRANSFER_TYPES,
+    TRANSFERS,
     UNCATEGORIZED,
 )
 from ..repositories.bank import get_bank_records
@@ -50,7 +51,17 @@ def word_pattern(word: str) -> str:
     return rf"{pattern}(?!\w)" if word == f'"{text}"' else pattern
 
 
-def find_category(description: Optional[str], words: List[tuple]) -> tuple[str, str]:
+def is_transfer(transaction_type: Optional[str]) -> bool:
+    return (transaction_type or "").lower().startswith(TRANSFER_TYPES)
+
+
+def is_automatic(category: dict) -> bool:
+    return (category["category"], category["subcategory"]) == TRANSFERS
+
+
+def find_category(
+    description: Optional[str], transaction_type: Optional[str], words: List[tuple]
+) -> tuple[str, str]:
     description = description or ""
     text = description.lower()
 
@@ -60,7 +71,7 @@ def find_category(description: Optional[str], words: List[tuple]) -> tuple[str, 
         ):
             return category, subcategory
 
-    return UNCATEGORIZED, ""
+    return TRANSFERS if is_transfer(transaction_type) else (UNCATEGORIZED, "")
 
 
 def categorize_transactions(transactions) -> pd.DataFrame:
@@ -68,8 +79,10 @@ def categorize_transactions(transactions) -> pd.DataFrame:
     latest_words_first = fetch_category_words()[::-1]
 
     transactions[["category", "subcategory"]] = [
-        find_category(description, latest_words_first)
-        for description in transactions["description"]
+        find_category(description, transaction_type, latest_words_first)
+        for description, transaction_type in zip(
+            transactions["description"], transactions["type"]
+        )
     ]
     return transactions
 
@@ -92,6 +105,7 @@ def get_categories() -> CategoriesResponse:
                 transactions=counts.get(
                     (category["category"], category["subcategory"]), 0
                 ),
+                automatic=is_automatic(category),
             )
             for category in fetch_categories()
         ],
@@ -140,6 +154,9 @@ def edit_category(
     if current is None:
         return None
 
+    if is_automatic(current) and not is_automatic(payload.model_dump()):
+        raise CategoryError(f"{' / '.join(TRANSFERS)} can't be renamed")
+
     words = unique_words(payload.words)
     kept = {word.casefold() for word in words}
     stored = {word.casefold() for word in current["words"]}
@@ -160,6 +177,9 @@ def edit_category(
 
 
 def remove_category(category_id: int) -> Optional[CategoriesResponse]:
+    if any(is_automatic(c) for c in fetch_categories() if c["id"] == category_id):
+        raise CategoryError(f"{' / '.join(TRANSFERS)} can't be deleted")
+
     return get_categories() if delete_category(category_id) else None
 
 
@@ -216,10 +236,6 @@ def shortest_match(word: str, words: Set[str]) -> str:
     return next((prefix for prefix in prefixes if prefix in words), word)
 
 
-def is_transfer(transaction: dict) -> bool:
-    return (transaction["type"] or "").lower().startswith(TRANSFER_TYPES)
-
-
 def get_uncategorized() -> UncategorizedResponse:
     records, _ = get_bank_records(order="desc", page=None)
     if not records:
@@ -236,14 +252,15 @@ def get_uncategorized() -> UncategorizedResponse:
     for key, rows in df.groupby("key", sort=False):
         transactions = rows.to_dict(orient="records")
         word = next(t["word"] for t in transactions if t["word"].casefold() == key)
-        group = UncategorizedGroup(
-            word=word,
-            transactions=[UncategorizedTransaction(**t) for t in transactions],
+        groups.append(
+            UncategorizedGroup(
+                word=word,
+                transactions=[UncategorizedTransaction(**t) for t in transactions],
+            )
         )
-        groups.append((all(map(is_transfer, transactions)), -len(transactions), group))
 
     return UncategorizedResponse(
-        groups=[group for *_, group in sorted(groups, key=lambda item: item[:2])]
+        groups=sorted(groups, key=lambda group: -len(group.transactions))
     )
 
 

@@ -64,7 +64,8 @@ def update_category(category_id: int, payload: CategoryRequest) -> CategoriesRes
 
 @router.delete("/categories/{category_id}")
 def delete_category(category_id: int) -> CategoriesResponse:
-    return require_category(remove_category(category_id))
+    with category_errors():
+        return require_category(remove_category(category_id))
 
 
 @router.get("/uncategorized")

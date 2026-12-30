@@ -874,6 +874,8 @@ export interface components {
             words: string[];
             /** Transactions */
             transactions: number;
+            /** Automatic */
+            automatic: boolean;
         };
         /** CategoryBreakdown */
         CategoryBreakdown: {

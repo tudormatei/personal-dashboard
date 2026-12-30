@@ -1,6 +1,7 @@
 import sqlite3
 from typing import List, Optional
 
+from ..constants.bank import TRANSFERS
 from ..constants.config import DB_PATH
 
 
@@ -37,6 +38,11 @@ def init_category_tables():
             phrase TEXT NOT NULL COLLATE NOCASE UNIQUE
         )
         """
+    )
+
+    cur.execute(
+        "INSERT OR IGNORE INTO bank_categories (category, subcategory) VALUES (?, ?)",
+        TRANSFERS,
     )
 
     conn.commit()

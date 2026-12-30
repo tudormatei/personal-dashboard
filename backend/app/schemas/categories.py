@@ -58,6 +58,7 @@ class Category(BaseModel):
     subcategory: str
     words: List[str]
     transactions: int
+    automatic: bool
 
 
 class CategoriesResponse(BaseModel):
