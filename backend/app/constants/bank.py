@@ -1,0 +1,27 @@
+from enum import Enum
+
+NUMBER_REVOLUT_COLUMNS = 10
+NUMBER_INGRO_COLUMNS = 5
+NUMBER_INGNL_COLUMNS = 11
+
+STORED_CURRENCY = "EUR"
+
+UNCATEGORIZED = "Other"
+
+DEFAULT_SUMMARY_AGGREGATION_DAYS = 7
+
+
+class Bank(Enum):
+    ING_RON = "ing_ron"
+    ING_EUR = "ing_eur"
+    REV_RON = "rev_ron"
+    REV_EUR = "rev_eur"
+
+
+REVOLUT_BANKS = {"EUR": Bank.REV_EUR, "RON": Bank.REV_RON}
+REVOLUT_MAIN_PRODUCT = "CURRENT"
+
+STATEMENT_TIME_FORMATS = ["", " %H:%M", " %H:%M:%S", " %I:%M %p", " %I:%M:%S %p"]
+
+MIN_RECURRING_PAYMENTS = 3
+MAX_PAYMENT_DRIFT_DAYS = 7
