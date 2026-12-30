@@ -38,10 +38,12 @@ from ..repositories.categories import fetch_ignored_phrases
 from ..constants.health import AVERAGE_DAYS_PER_MONTH
 from ..constants.bank import (
     DEFAULT_SUMMARY_AGGREGATION_DAYS,
+    INGRO_CARD_PAYMENT,
     INGRO_DETAILS,
     INGRO_HEADER,
     INGRO_PAYEE,
     MAX_PAYMENT_DRIFT_DAYS,
+    MAX_PRICE_DIFFERENCE,
     MIN_RECURRING_PAYMENTS,
     NUMBER_INGNL_COLUMNS,
     NUMBER_INGRO_COLUMNS,
@@ -767,12 +769,64 @@ def is_monthly(days_between: pd.Series) -> bool:
     return bool((months >= 1).all() and (drift <= MAX_PAYMENT_DRIFT_DAYS).all())
 
 
+def is_similar_price(amount, other):
+    return abs(amount - other) <= MAX_PRICE_DIFFERENCE * abs(other)
+
+
+def payment_names(df: pd.DataFrame) -> pd.Series:
+    shops = (
+        df["description"]
+        .str.split(" | ", regex=False)
+        .str[0]
+        .str.replace(r"\S*\d\S*", "", regex=True)
+    )
+    is_card_payment = df["type"].str.startswith(INGRO_CARD_PAYMENT, na=False)
+
+    return (
+        df["description"]
+        .mask(is_card_payment, shops)
+        .astype(str)
+        .str.lower()
+        .str.replace(r"[^a-z0-9 ]", "", regex=True)
+        .str.replace(r"\s+", " ", regex=True)
+        .str.strip()
+    )
+
+
+def group_similar_payments(df: pd.DataFrame, sim_threshold: int) -> List[List[str]]:
+    averages = df.groupby("name", sort=False)["amount"].mean().to_dict()
+    names = list(averages)
+    groups = []
+
+    while names:
+        first, *others = names
+        group = [first] + [
+            name
+            for name in others
+            if is_similar_price(averages[first], averages[name])
+            and fuzz.token_set_ratio(first, name) >= sim_threshold
+        ]
+        groups.append(group)
+        grouped = set(group)
+        names = [name for name in names if name not in grouped]
+
+    return groups
+
+
+def since_price_change(payments: pd.DataFrame) -> pd.DataFrame:
+    amounts = payments["amount"]
+    if amounts.std() < MAX_PRICE_DIFFERENCE * abs(amounts.mean()):
+        return payments
+
+    changed = ~is_similar_price(amounts, amounts.iloc[-1])
+    return payments[~changed[::-1].cummax()[::-1]]
+
+
 def compute_recurring_transactions(
     start_date=None,
     end_date=None,
     bank=None,
     min_occurrences=MIN_RECURRING_PAYMENTS,
-    eps=0.3,
     sim_threshold=80,
 ):
     records, _ = get_bank_records(
@@ -793,76 +847,30 @@ def compute_recurring_transactions(
 
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df["amount"] = pd.to_numeric(df["amount"], errors="coerce")
-    df["description_norm"] = (
-        df["description"]
-        .astype(str)
-        .str.lower()
-        .str.replace(r"[^a-z0-9 ]", "", regex=True)
-        .str.replace(r"\s+", " ", regex=True)
-        .str.strip()
-    )
+    df["name"] = payment_names(df)
 
     df = df.dropna(subset=["date", "amount"])
-    df = df[df["description_norm"] != ""].copy()
+    df = df[df["name"] != ""].copy()
 
     if df.empty:
         return RecurringResponse(recurring=[])
 
-    descriptions = df["description_norm"].unique().tolist()
-
-    clusters = []
-    used = set()
-
-    for desc in descriptions:
-        if desc in used:
-            continue
-
-        group = [desc]
-        used.add(desc)
-
-        for other in descriptions:
-            if other in used:
-                continue
-
-            sim = fuzz.token_set_ratio(desc, other)
-            if sim >= sim_threshold:
-                mean_a = df.loc[df["description_norm"] == desc, "amount"].mean()
-                mean_b = df.loc[df["description_norm"] == other, "amount"].mean()
-
-                if np.isclose(mean_a, mean_b, rtol=0.3):
-                    group.append(other)
-                    used.add(other)
-
-        clusters.append(group)
-
     recurring = []
     active_cutoff = df["date"].max() - timedelta(days=35)
 
-    for group in clusters:
-        sub = df[df["description_norm"].isin(group)].copy()
+    for group in group_similar_payments(df, sim_threshold):
+        sub = df[df["name"].isin(group)]
 
         if len(sub) < min_occurrences:
             continue
 
-        sub = sub.sort_values("date")
-        deltas = sub["date"].diff().dt.days.dropna()
-
-        if deltas.empty:
-            continue
-
-        amount_std = sub["amount"].std()
+        sub = since_price_change(sub.sort_values("date"))
         amount_mean = sub["amount"].mean()
 
-        if pd.isna(amount_std):
-            amount_std = 0
-
-        if amount_mean == 0:
+        if len(sub) < min_occurrences or amount_mean == 0:
             continue
 
-        amount_ratio = amount_std / abs(amount_mean)
-
-        if amount_ratio >= eps:
-            continue
+        deltas = sub["date"].diff().dt.days.dropna()
 
         if not is_monthly(deltas):
             continue

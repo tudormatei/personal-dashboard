@@ -6,11 +6,13 @@ NUMBER_INGNL_COLUMNS = 11
 
 INGRO_HEADER = ["Data", "Detalii tranzactie", "Debit", "Credit", "Balanta"]
 INGRO_DETAILS = r"(.+?)(Data(?: finalizarii[^:]*)?:.*)"
+INGRO_CARD_PAYMENT = "Cumparare POS"
 INGRO_PAYEE = r"(?:Tranzactie la|Ordonator|Beneficiar):\s*([^\n]+)"
 
 STORED_CURRENCY = "EUR"
 
 UNCATEGORIZED = "Other"
+
 
 DEFAULT_SUMMARY_AGGREGATION_DAYS = 7
 
@@ -29,3 +31,4 @@ STATEMENT_TIME_FORMATS = ["", " %H:%M", " %H:%M:%S", " %I:%M %p", " %I:%M:%S %p"
 
 MIN_RECURRING_PAYMENTS = 3
 MAX_PAYMENT_DRIFT_DAYS = 7
+MAX_PRICE_DIFFERENCE = 0.3

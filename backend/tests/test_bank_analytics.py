@@ -19,7 +19,7 @@ class BankAnalyticsTest(DatabaseTestCase):
         super().setUp()
         insert_category("Food", "Supermarkets", ["lidl"])
 
-    def add(self, *rows, bank="REV_EUR", balance=1000):
+    def add(self, *rows, bank="REV_EUR", balance=1000, kind="CARD"):
         records = []
         for index, (day, description, amount) in enumerate(rows):
             balance += amount
@@ -29,7 +29,7 @@ class BankAnalyticsTest(DatabaseTestCase):
                     "Description": description,
                     "Amount": amount,
                     "Balance": round(balance, 2),
-                    "Type": "CARD",
+                    "Type": kind,
                     "SourceBank": bank,
                     "orig_index": index,
                 }
@@ -172,6 +172,45 @@ class RecurringTest(BankAnalyticsTest):
     def test_allows_a_skipped_month(self):
         self.add(*[(f"2026-0{m}-03", "Netflix", -12) for m in (1, 2, 3, 5, 6)])
         self.assertEqual(self.recurring(), [("Netflix", 5)])
+
+    def test_matches_ing_card_payments_by_shop(self):
+        def payment(day, shop):
+            details = f"Cumparare POS Data: {day} Numar card:1 Tranzactie la:{shop}"
+            return (day, f"{shop} | {details}", -12)
+
+        self.add(
+            *[payment(f"2026-0{m}-03", f"Netflix P{m}A{m}C RO") for m in range(1, 5)],
+            *[payment(f"2026-0{m}-1{m}", f"Bakery {m} RO") for m in (1, 3)],
+            *[payment(f"2026-04-0{d}", "Florist RO") for d in (4, 5)],
+            bank="ING_RON",
+            kind="Cumparare POS",
+        )
+        self.assertEqual([count for _, count in self.recurring()], [4])
+
+    def test_keeps_different_transfers_from_one_person_apart(self):
+        self.add(
+            *[
+                (f"2026-0{m}-03", f"Sam Doe | Description: {reason}", amount)
+                for m in range(1, 5)
+                for reason, amount in (("water bill", 9), ("gym membership", 24))
+            ],
+            bank="ING_EUR",
+        )
+        self.assertEqual(
+            self.recurring(),
+            [
+                ("Sam Doe | Description: gym membership", 4),
+                ("Sam Doe | Description: water bill", 4),
+            ],
+        )
+
+    def test_counts_from_the_last_price_change(self):
+        prices = [-5, -5, -5, -12, -12, -12]
+        self.add(
+            *[(f"2026-0{m}-03", "Netflix", p) for m, p in enumerate(prices, start=1)]
+        )
+        payment = compute_recurring_transactions().recurring[0].transactions[0]
+        self.assertEqual((payment.avg_amount, len(payment.occurrences)), (-12, 3))
 
     def test_two_similar_purchases_are_not_a_subscription(self):
         self.add(("2026-03-01", "Dinner", -20), ("2026-03-31", "Dinner", -24))
