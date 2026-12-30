@@ -13,7 +13,7 @@
 
 [Features](#features) · [Quick start](#quick-start) · [Importing data](#importing-data) · [Development](#development)
 
-<img src="./docs/investments.png" alt="Investments page with portfolio totals, open positions, allocation and growth" width="100%">
+<img src="./docs/investments.png" alt="Investments page with totals across brokers, allocation and portfolio growth" width="100%">
 
 </div>
 
